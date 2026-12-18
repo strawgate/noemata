@@ -54,7 +54,7 @@ jobs:
       - name: Run unit tests
         if: matrix.task == 'unit'
         env:
-          FORCE_COLOR: '0'
+          NO_COLOR: '1'
         run: pnpm test:run --isolate
       - name: Run integration tests
         if: matrix.task == 'integration'
