@@ -306,6 +306,7 @@ describe.skipIf(isChDBEngine())('remote deployment with ClickHouse Keeper', () =
         'otel_metrics_histogram',
         'otel_metrics_sum',
         'otel_metrics_summary',
+        'otel_profiles',
         'otel_traces',
       ]);
       const tracked = await new TrackedPaths(project.dir).read();
