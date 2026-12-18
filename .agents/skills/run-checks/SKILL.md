@@ -21,6 +21,8 @@ Vitest shards. The timing-sensitive unit projects run serially on their own
 runner. A failing unit test gets one retry. CI rehearses affected workspace
 upgrades and checks and builds the website when the site or docs change.
 Pushes to public `main` also run integration tests against Docker ClickHouse.
+The Keeper deployment scenarios use four Vitest tag groups with three
+scenarios each.
 Set the `NOEMATA_CI_TEST_CLICKHOUSE` repository variable to `true` on a public
 validation fork to run that job on pull requests there.
 
