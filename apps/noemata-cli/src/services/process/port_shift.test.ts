@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SERVER_BASE_PORT, WORKTREE_OFFSET_ENV } from '@noemata/workspace/worktree.ts';
 import type { Project, ProjectConfig } from '@noemata/project-config/project_config.ts';
 import type { ServerBinding } from '../noemata/server_binding.ts';
+import * as ports from './check_ports.ts';
 import { applyPortOffset, offerPortShift } from './port_shift.ts';
 
 describe('applyPortOffset', () => {
@@ -176,7 +177,7 @@ describe('offerPortShift', () => {
 
   it('applies the shift without asking under --shift-ports', async () => {
     const info = vi.spyOn(clack.log, 'info').mockImplementation(() => {});
-    await occupy(18124);
+    vi.spyOn(ports, 'isPortAvailable').mockImplementation(async (port) => port !== 18124);
 
     const outcome = await offerPortShift(project(18124, 18824), {
       consent: 'yes',
