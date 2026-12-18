@@ -10,6 +10,12 @@
           "SessionId": "LogAttributes['session.id']",
           "AccountId": "LogAttributes['user.id']",
           "UserEmail": "LogAttributes['user.email']",
+          "UserLabel": {
+            "value": {
+              "expression": "coalesce(nullif(UserEmail, ''), 'unknown')",
+              "title": "User"
+            }
+          },
           "UserAccountId": "LogAttributes['user.account_id']",
           "OrganizationId": "LogAttributes['organization.id']",
           "Originator": "coalesce(nullif(LogAttributes['originator'], ''), nullif(ResourceAttributes['codex.originator'], ''), '')",
@@ -44,6 +50,22 @@
             "value": {
               "expression": "toUInt32(uniqIf(SessionId, SessionId != ''))",
               "title": "Active threads"
+            }
+          },
+          "ResponseRole": "JSONExtractString(Payload, 'role')",
+          "ResponseContentKinds": "JSONExtract(Payload, 'internal_chat_message_metadata_passthrough', 'content_item_kinds', 'Array(String)')",
+          "IsUserVisibleMessage": "ResponseRole != 'user' OR empty(ResponseContentKinds) OR arrayExists(kind -> startsWith(kind, 'user.'), ResponseContentKinds)",
+          "IsConversationMessage": "EventName = 'codex.transcript.response_item.message' AND ResponseRole IN ('user', 'assistant') AND IsUserVisibleMessage",
+          "ThreadMessageCount": {
+            "value": {
+              "expression": "toUInt32(countIf(IsConversationMessage))",
+              "title": "Messages"
+            }
+          },
+          "ThreadTurnCount": {
+            "value": {
+              "expression": "toUInt32(countIf(EventName = 'codex.transcript.event_msg.task_complete'))",
+              "title": "Turns"
             }
           }
         }
@@ -166,31 +188,72 @@
           }
         }
       },
+      "threads": {
+        "table": {
+          "from": "logs",
+          "where": "SessionId != '' AND ((IsTranscript AND EventName != 'codex.session_index') OR (IsNativeEvent AND EventName IN ('codex.user_prompt', 'codex.sse_event')))",
+          "with": {
+            "HasTranscript": {
+              "value": {
+                "expression": "countIf(IsTranscript) > 0",
+                "title": "Transcript"
+              }
+            },
+            "LastActive": {
+              "value": {
+                "expression": "maxOrNull(Timestamp)",
+                "title": "Last active",
+                "format": "relative"
+              }
+            },
+            "ThreadResponseCount": {
+              "value": {
+                "expression": "toUInt32(countIf(EventName = 'codex.sse_event' AND LogAttributes['event.kind'] = 'response.completed'))",
+                "title": "Responses"
+              }
+            },
+            "ThreadResponseTokens": {
+              "value": {
+                "expression": "sumIfOrNull(toUInt64OrZero(LogAttributes['input_token_count']) + toUInt64OrZero(LogAttributes['output_token_count']), EventName = 'codex.sse_event' AND LogAttributes['event.kind'] = 'response.completed')",
+                "title": "Response tokens"
+              }
+            },
+            "TranscriptTurnCount": {
+              "value": {
+                "expression": "if(countIf(IsTranscript) > 0, ThreadTurnCount, NULL)",
+                "title": "Turns"
+              }
+            },
+            "TranscriptMessageCount": {
+              "value": {
+                "expression": "if(countIf(IsTranscript) > 0, ThreadMessageCount, NULL)",
+                "title": "Messages"
+              }
+            },
+            "ConversationState": {
+              "value": {
+                "expression": "multiIf(countIf(IsTranscript) = 0, 'not_collected', countIf(IsConversationMessage) > 0 AND countIf(IsConversationMessage AND JSONHas(Payload, 'content')) = 0, 'redacted', 'available')",
+                "title": "Conversation"
+              }
+            },
+            "ThreadTokens": {
+              "value": {
+                "expression": "coalesce(maxOrNullIf(toUInt64OrNull(JSONExtractRaw(Payload, 'info', 'total_token_usage', 'total_tokens')), EventName = 'codex.transcript.event_msg.token_count'), ThreadResponseTokens)",
+                "title": "Tokens"
+              }
+            }
+          }
+        }
+      },
       "transcripts": {
         "table": {
           "from": "logs",
           "where": "IsTranscript AND EventName != 'codex.session_index'",
           "with": {
-            "ResponseRole": "JSONExtractString(Payload, 'role')",
-            "ResponseContentKinds": "JSONExtract(Payload, 'internal_chat_message_metadata_passthrough', 'content_item_kinds', 'Array(String)')",
-            "IsUserVisibleMessage": "ResponseRole != 'user' OR empty(ResponseContentKinds) OR arrayExists(kind -> startsWith(kind, 'user.'), ResponseContentKinds)",
-            "IsConversationMessage": "EventName = 'codex.transcript.response_item.message' AND ResponseRole IN ('user', 'assistant') AND IsUserVisibleMessage",
             "TranscriptRecordCount": {
               "value": {
                 "expression": "toUInt32(count())",
                 "title": "Transcript records"
-              }
-            },
-            "ThreadMessageCount": {
-              "value": {
-                "expression": "toUInt32(countIf(IsConversationMessage))",
-                "title": "Messages"
-              }
-            },
-            "ThreadTurnCount": {
-              "value": {
-                "expression": "toUInt32(countIf(EventName = 'codex.transcript.event_msg.task_complete'))",
-                "title": "Turns"
               }
             },
             "LastActive": {
@@ -215,6 +278,12 @@
             "Worktree": "extract(Cwd, '/worktrees/([^/]+)')",
             "Workspace": "if(Worktree != '', Worktree, arrayStringConcat(arraySlice(splitByChar('/', Cwd), -2), '/'))",
             "GitBranch": "JSONExtractString(Payload, 'git', 'branch')",
+            "Repository": {
+              "value": {
+                "expression": "extract(extract(JSONExtractString(Payload, 'git', 'repository_url'), '^(?:[a-zA-Z][a-zA-Z0-9+.-]*://[^/]+/|[^/:]+:/?)([^/].*)$'), '((?:[^/@:?#]+/)?[^/@:?#]+?)(?:\\\\.git)?/?(?:[?#].*)?$')",
+                "title": "Repository"
+              }
+            },
             "ModelProvider": "JSONExtractString(Payload, 'model_provider')",
             "CliVersion": "JSONExtractString(Payload, 'cli_version')",
             "ContextWindow": "toUInt64OrNull(JSONExtractRaw(Payload, 'context_window'))",
@@ -235,6 +304,12 @@
               "value": {
                 "expression": "anyIf(GitBranch, GitBranch != '')",
                 "title": "Branch"
+              }
+            },
+            "ThreadRepository": {
+              "value": {
+                "expression": "anyIf(Repository, Repository != '')",
+                "title": "Repository"
               }
             },
             "ThreadParent": {
@@ -279,7 +354,7 @@
             },
             "ThreadLabel": {
               "value": {
-                "expression": "coalesce(nullif(ThreadTitle, ''), 'Untitled thread')",
+                "expression": "coalesce(nullif(ThreadTitle, ''), concat('Thread ', right(nullif(any(SessionId), ''), 8)), 'Untitled thread')",
                 "title": "Thread"
               }
             }
@@ -450,6 +525,28 @@
                 "title": "Tokens"
               }
             }
+          }
+        }
+      },
+      "response_records": {
+        "table": {
+          "from": "logs",
+          "where": "EventName IN ('codex.transcript.token_usage_record', 'codex.transcript.turn_context', 'codex.transcript.compacted', 'codex.sse_event') AND SessionId != '' AND (EventName != 'codex.sse_event' OR LogAttributes['event.kind'] = 'response.completed')",
+          "with": {
+            "IsResponseRecord": "EventName = 'codex.transcript.token_usage_record'",
+            "IsCompactionRecord": "EventName = 'codex.transcript.compacted'",
+            "RecordTurnId": "JSONExtractString(Payload, 'turn_id')",
+            "RootTurnId": "coalesce(nullif(JSONExtractString(Payload, 'root_turn_id'), ''), RecordTurnId)",
+            "ResponseId": "JSONExtractString(Payload, 'response_id')",
+            "RecordModel": "if(IsNativeEvent, LogAttributes['model'], JSONExtractString(Payload, 'model'))",
+            "RecordEffort": "JSONExtractString(Payload, 'effort')",
+            "RecordServiceTier": "if(IsNativeEvent, multiIf(LogAttributes['service_tier'] = '', 'standard', LogAttributes['service_tier'] = 'priority', 'fast', LogAttributes['service_tier']), '')",
+            "RecordInputTokens": "toUInt64OrNull(JSONExtractRaw(Payload, 'usage', 'input_tokens'))",
+            "RecordCachedInputTokens": "toUInt64OrNull(JSONExtractRaw(Payload, 'usage', 'cached_input_tokens'))",
+            "RecordCacheWriteTokens": "toUInt64OrNull(JSONExtractRaw(Payload, 'usage', 'cache_write_input_tokens'))",
+            "RecordOutputTokens": "toUInt64OrNull(JSONExtractRaw(Payload, 'usage', 'output_tokens'))",
+            "ResponseTokenKey": "if(IsNativeEvent, (toUInt64OrNull(LogAttributes['input_token_count']), toUInt64OrNull(LogAttributes['output_token_count'])), (RecordInputTokens, RecordOutputTokens))",
+            "RecordReasoningTokens": "toUInt64OrNull(JSONExtractRaw(Payload, 'usage', 'reasoning_output_tokens'))"
           }
         }
       },

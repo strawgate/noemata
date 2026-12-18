@@ -672,5 +672,7 @@ function factsOf(node: QueryNode | NodeRead, parser: QueryParser): ExpressionFac
 /** The names `levelNames` returns for a node, or for a read in its environment. */
 function namesOf(node: QueryNode | NodeRead, parser: QueryParser): ReadonlySet<string> | undefined {
   const read = NodeRead.from(node);
-  return levelNames(read.node, parser.context, read.environment);
+  return read.is('identifier')
+    ? pathNames(read.node.body)
+    : levelNames(read.node, parser.context, read.environment);
 }

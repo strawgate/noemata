@@ -1,6 +1,10 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
-import { RELEASE_LABELS, releaseLabels } from '../release/release_labels.mts';
+import {
+  RELEASE_LABELS,
+  releaseLabels,
+  unpairedEarlierPatchLabels,
+} from '../release/release_labels.mts';
 import { rootDir } from './git_state.mts';
 
 /**
@@ -229,9 +233,11 @@ export function evaluatePrStateGate({ branch, pr }: PrStateGateInput): string | 
 
 /**
  * Pure decision: a rejection reason when an open PR against `main` lacks
- * exactly one release label, or undefined when the push may proceed.
- * `pnpm release:backport` picks the `patch` PRs onto the release branch, so
- * each PR against `main` states which release it ships in. A PR against
+ * exactly one release label, or carries a `patch-<major>.<minor>` label
+ * without `patch`, or undefined when the push may proceed.
+ * `pnpm release:backport` picks the `patch` PRs onto the latest release branch
+ * and the `patch-<major>.<minor>` PRs onto the earlier supported one, so each
+ * PR against `main` states which releases it ships in. A PR against
  * another branch, such as the parent of a stacked change, needs no label yet.
  */
 export function evaluateReleaseLabelGate({ branch, pr }: PrStateGateInput): string | undefined {
@@ -239,8 +245,15 @@ export function evaluateReleaseLabelGate({ branch, pr }: PrStateGateInput): stri
     return undefined;
   }
   const found = releaseLabels(pr.labels);
-  if (found.length === 1) {
+  const unpaired = unpairedEarlierPatchLabels(pr.labels);
+  if (found.length === 1 && unpaired.length === 0) {
     return undefined;
+  }
+  if (found.length === 1) {
+    return (
+      `PR #${pr.number} for '${branch}' has the label ${unpaired.join(' and ')} without ${RELEASE_LABELS.patch} (${pr.url}). ` +
+      `A fix for an earlier minor release also ships in the latest one: \`gh pr edit ${pr.number} --remove-label ${RELEASE_LABELS.nextMinor} --add-label ${RELEASE_LABELS.patch}\`.`
+    );
   }
   return (
     `PR #${pr.number} for '${branch}' has ${found.length === 0 ? 'no release label' : `the labels ${found.join(' and ')}`} (${pr.url}). ` +

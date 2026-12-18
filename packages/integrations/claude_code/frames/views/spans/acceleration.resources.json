@@ -34,41 +34,6 @@
         }
       }
     },
-    "llm_request_installations": {
-      "enabled": false,
-      "rollup": {
-        "from": "llm_request_spans",
-        "dimensions": [
-          "InstallationId",
-          "UserEmail",
-          {
-            "as": {
-              "HasToolsCount": "ToolsCount IS NOT NULL",
-              "HasSystemPromptLength": "SystemPromptLength IS NOT NULL"
-            }
-          }
-        ],
-        "measures": ["ToolsCountP50", "SystemPromptLengthP50"],
-        "variants": {
-          "1m": {
-            "grain": "1m",
-            "retention": "7d"
-          },
-          "5m": {
-            "grain": "5m",
-            "retention": "30d"
-          },
-          "15m": {
-            "grain": "15m",
-            "retention": "90d"
-          },
-          "1h": {
-            "grain": "1h",
-            "retention": "400d"
-          }
-        }
-      }
-    },
     "llm_request_spans": {
       "enabled": false,
       "rollup": {

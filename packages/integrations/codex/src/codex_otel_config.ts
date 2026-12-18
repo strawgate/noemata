@@ -6,12 +6,13 @@ const ANY_HEADER = /^\s*\[/;
 /**
  * Renders Codex's OpenTelemetry configuration for the collector target.
  * OTLP/HTTP uses per-signal paths; OTLP/gRPC uses the base endpoint.
+ * `redactContent` disables prompt text at the source.
  */
-export function renderCodexOtelSection(otlp: OTLPTarget): string {
+export function renderCodexOtelSection(otlp: OTLPTarget, redactContent: boolean): string {
   const lines = [
     '[otel]',
     '# Managed by `noemata compose up` — points Codex telemetry at the local collector.',
-    'log_user_prompt = true',
+    `log_user_prompt = ${!redactContent}`,
     '',
   ];
 
@@ -44,8 +45,12 @@ export function renderCodexOtelSection(otlp: OTLPTarget): string {
  * Replace only Codex's `[otel]` table and its subtables, preserving every
  * unrelated byte of the user's TOML before appending the managed section.
  */
-export function computeCodexOtelConfigEdit(current: string | null, otlp: OTLPTarget): string {
-  const section = renderCodexOtelSection(otlp);
+export function computeCodexOtelConfigEdit(
+  current: string | null,
+  otlp: OTLPTarget,
+  redactContent: boolean,
+): string {
+  const section = renderCodexOtelSection(otlp, redactContent);
   const preserved = stripOtelTables(current ?? '');
   if (preserved.trim() === '') {
     return section;

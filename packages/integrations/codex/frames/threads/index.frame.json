@@ -3,11 +3,13 @@
     "imports": {
       "@codex/views/logs": {
         "tables": [
+          "threads",
           "transcripts",
           "session_meta",
           "session_titles",
           "turn_contexts",
           "task_events",
+          "response_records",
           "token_updates",
           "item_events",
           "command_executions",

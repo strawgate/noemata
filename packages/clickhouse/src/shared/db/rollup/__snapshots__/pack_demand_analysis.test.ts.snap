@@ -2,7 +2,7 @@
 
 exports[`compares the rollups the analysis of plan demand records reports with the rollups routing reads 1`] = `
 {
-  "agree": 222,
+  "agree": 206,
   "disagreements": [
     {
       "analyzed": [
@@ -56,10 +56,10 @@ exports[`compares the rollups the analysis of plan demand records reports with t
       "statement": "@frames/@otel_collector/detectors.workflows.json#memory_limiter_engaged",
     },
   ],
-  "levels": 185,
-  "recorded": 150,
+  "levels": 169,
+  "recorded": 134,
   "refused_levels": 12,
-  "statements": 227,
+  "statements": 211,
   "unbound_levels": 1,
 }
 `;

@@ -1,7 +1,8 @@
 # The platform namespace of the demo: ClickHouse, the collectors that feed it,
-# and the smoke CronJob that gives the Job surfaces data. Nothing here is
-# specific to one cluster; `gke/platform` and `local/` add what each
-# environment needs. The namespace must exist before an overlay is applied.
+# the eBPF profiler, and the smoke CronJob that gives the Job surfaces data.
+# Nothing here is specific to one cluster; `gke/platform` and `local/` add
+# what each environment needs. The namespace must exist before an overlay is
+# applied.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: otel-demo
@@ -10,4 +11,5 @@ resources:
   - collector.yaml
   - agent.yaml
   - cluster-collector.yaml
+  - profiler.yaml
   - shop-smoke.yaml

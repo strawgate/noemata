@@ -5,14 +5,6 @@ import { NodeContext } from '../node_context.ts';
 import { ConflictingCommonExpressionError } from './compile_errors.ts';
 import { withEntry } from './view_spec.ts';
 
-/** A `WITH` scalar candidate: a name, the expression it binds, and its entry `<name> AS <body>`. */
-export interface ScalarEntry {
-  name: string;
-  body: QueryExpressionNode;
-  /** Built with the spec that declares the scalar (see `withEntry`). */
-  entry: QueryCSENode;
-}
-
 /**
  * Returns a syntax key that ignores native spellings, authored expression
  * pointers, and template invocations around bound trees. Two nodes have the
@@ -43,32 +35,32 @@ export function structuralOrder(node: QueryExpressionNode | NodeRead<QueryExpres
  */
 export function scalarWithEntries(
   build: QueryBuilder,
-  entries: ReadonlyArray<ScalarEntry>,
-  keep: ReadonlySet<string>,
+  entries: readonly QueryCSENode[],
 ): QueryCSENode[] {
+  if (entries.length < 2) {
+    return [...entries];
+  }
   const firstNameByBody = new Map<string, string>();
   const keyByName = new Map<string, string>();
   const nodes: QueryCSENode[] = [];
   for (const entry of entries) {
-    if (!keep.has(entry.name)) {
-      continue;
-    }
-    const key = structuralKey(entry.body);
-    const boundKey = keyByName.get(entry.name);
+    const name = entry.body.name.body;
+    const key = structuralKey(entry.body.body);
+    const boundKey = keyByName.get(name);
     if (boundKey !== undefined) {
       if (boundKey === key) {
         continue;
       }
-      throw new ConflictingCommonExpressionError(entry.name);
+      throw new ConflictingCommonExpressionError(name);
     }
-    keyByName.set(entry.name, key);
+    keyByName.set(name, key);
     const firstName = firstNameByBody.get(key);
     if (firstName !== undefined) {
-      nodes.push(withEntry(build, entry.name, build.ident(firstName)));
+      nodes.push(withEntry(build, name, build.ident(firstName)));
       continue;
     }
-    firstNameByBody.set(key, entry.name);
-    nodes.push(entry.entry);
+    firstNameByBody.set(key, name);
+    nodes.push(entry);
   }
   return nodes;
 }

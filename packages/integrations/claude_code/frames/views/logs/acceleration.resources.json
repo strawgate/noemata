@@ -52,38 +52,6 @@
         }
       }
     },
-    "event_entrypoints": {
-      "enabled": false,
-      "rollup": {
-        "from": "events",
-        "dimensions": ["Entrypoint"],
-        "measures": [
-          {
-            "as": {
-              "EntrypointSessionCount": "uniq(SessionId)"
-            }
-          }
-        ],
-        "variants": {
-          "1m": {
-            "grain": "1m",
-            "retention": "7d"
-          },
-          "5m": {
-            "grain": "5m",
-            "retention": "30d"
-          },
-          "15m": {
-            "grain": "15m",
-            "retention": "90d"
-          },
-          "1h": {
-            "grain": "1h",
-            "retention": "400d"
-          }
-        }
-      }
-    },
     "event_sessions": {
       "enabled": false,
       "rollup": {
@@ -225,32 +193,6 @@
             }
           }
         ],
-        "variants": {
-          "1m": {
-            "grain": "1m",
-            "retention": "7d"
-          },
-          "5m": {
-            "grain": "5m",
-            "retention": "30d"
-          },
-          "15m": {
-            "grain": "15m",
-            "retention": "90d"
-          },
-          "1h": {
-            "grain": "1h",
-            "retention": "400d"
-          }
-        }
-      }
-    },
-    "lifecycle_events": {
-      "enabled": false,
-      "rollup": {
-        "from": "lifecycle_events",
-        "dimensions": ["EventName", "AppVersion"],
-        "measures": ["EventCount"],
         "variants": {
           "1m": {
             "grain": "1m",
@@ -657,38 +599,18 @@
         }
       }
     },
-    "retention_sweeps": {
-      "enabled": false,
-      "rollup": {
-        "from": "retention_sweeps",
-        "dimensions": ["SweepResult"],
-        "measures": ["SweepCount", "SweepErrorTotal"],
-        "variants": {
-          "1m": {
-            "grain": "1m",
-            "retention": "7d"
-          },
-          "5m": {
-            "grain": "5m",
-            "retention": "30d"
-          },
-          "15m": {
-            "grain": "15m",
-            "retention": "90d"
-          },
-          "1h": {
-            "grain": "1h",
-            "retention": "400d"
-          }
-        }
-      }
-    },
     "session_llm_requests": {
       "enabled": false,
       "rollup": {
         "from": "llm_requests",
         "dimensions": ["SessionId"],
-        "measures": ["ApiRequestCount", "ApiCostTotal", "ApiSeconds", "PeakContextTokens"],
+        "measures": [
+          "ApiRequestCount",
+          "ApiCostTotal",
+          "ApiSeconds",
+          "PeakContextTokens",
+          "PeakContextUsed"
+        ],
         "variants": {
           "1m": {
             "grain": "1m",
@@ -839,32 +761,6 @@
         }
       }
     },
-    "tool_definitions": {
-      "enabled": false,
-      "rollup": {
-        "from": "tool_definitions",
-        "dimensions": ["InstallationId", "SessionId", "ToolName"],
-        "measures": ["ToolSchemaMaxBytes"],
-        "variants": {
-          "1m": {
-            "grain": "1m",
-            "retention": "7d"
-          },
-          "5m": {
-            "grain": "5m",
-            "retention": "30d"
-          },
-          "15m": {
-            "grain": "15m",
-            "retention": "90d"
-          },
-          "1h": {
-            "grain": "1h",
-            "retention": "400d"
-          }
-        }
-      }
-    },
     "tool_executions": {
       "enabled": false,
       "rollup": {
@@ -913,8 +809,8 @@
     "transcript_sessions": {
       "enabled": false,
       "rollup": {
-        "from": "transcripts",
-        "dimensions": ["SessionId"],
+        "from": "sessions",
+        "dimensions": ["SessionId", "UserEmail"],
         "measures": ["LastActive"],
         "variants": {
           "1m": {
@@ -939,9 +835,9 @@
     "transcript_volume": {
       "enabled": false,
       "rollup": {
-        "from": "transcripts",
+        "from": "sessions",
         "dimensions": ["Entrypoint"],
-        "measures": ["TranscriptSessionCount", "MessageCount"],
+        "measures": ["SessionCount", "MessageCount"],
         "variants": {
           "1m": {
             "grain": "1m",

@@ -1,0 +1,31 @@
+{
+  "view": {
+    "imports": {
+      "@codex/views/logs": {
+        "tables": [
+          "native_events",
+          "threads",
+          "transcripts",
+          "session_meta",
+          "session_titles",
+          "turn_contexts",
+          "task_events",
+          "response_records",
+          "token_updates",
+          "item_events",
+          "command_executions",
+          "compactions",
+          "app_logs",
+          "k8s_events"
+        ]
+      },
+      "@core/views/detections": {
+        "tables": ["detections", "alert_readings"]
+      },
+      "@core/views/workflows": {
+        "tables": ["workflow_readings"]
+      }
+    },
+    "tables": {}
+  }
+}

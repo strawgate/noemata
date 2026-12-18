@@ -37,7 +37,7 @@ named module for the current function.
 
 - **Required source columns** (`packages/sql/src/shared/compile/source_columns.ts`) replace
   generated projection stars when every dependency and scope is resolved. The
-  pass runs before fusion and includes reached scalar and aggregate bodies,
+  pass includes reached scalar and aggregate bodies,
   filters, grouping, ordering, and window inputs. It tracks physical inputs
   separately from columns forwarded beside row scalars that replace a name.
   Joins, qualified paths, subqueries, dynamic output, named windows, relation
@@ -48,7 +48,7 @@ named module for the current function.
   A referenced WITH binding and every possible subcolumn parent must be excluded
   by the authored source projection. The dialect supplies these possible origins.
   A bare table provides no such evidence. Unproven binding ownership retains
-  the original source, wrapper, and WITH scope through fusion.
+  the original source, wrapper, and WITH scope.
 - **Authored source projections** narrow only when they select unchanged columns
   from one physical table or table function (`merge(…)`, `clusterAllReplicas(…)`)
   without additional clauses. Narrowing passes through a scalar `WITH` wrap
@@ -78,22 +78,9 @@ The user-facing rules are in the `noemata-clickhouse` skill's
   what lets `@opentelemetry/views/metrics_sum` (scalar `Sum` = `sum(Value)`)
   stack with `otel_metrics_histogram`, whose _physical_ `Sum` column the
   `Hist*` scalars read.
-- **Single-table collapse** (`compile_common_expressions.ts`): scalars lift to
-  top-level CSEs, the WHERE folds in, and the query's `FROM <alias>` is
-  rewritten to the physical relation — the structured path swaps the `from`
-  slot; the raw path splices the parsed FROM identifier, falling back to the
-  kept CTE when a round-trip guard declines (backslash, param collision,
-  unspliceable FROM). The **no-op-CTE drop** stays gated on
-  `alias === physical`: outside the collapse nothing can rewrite the
-  reference, so a renaming alias keeps its thin CTE there.
-- **A reachable window scalar disables the collapse.** A window function is
-  row-level but cannot be a top-level CSE: an aggregate reading one is
-  `ILLEGAL_AGGREGATION` (184), so the CTE that evaluates it has to stay. Gated on
-  the _reachability_ pass rather than the table's scalar set, so one `measure` on
-  a base view doesn't cost every other query on it the collapse — which is why
-  `findReachableExpressions` runs before the collapse decision (the entry set is
-  the same either way; collapsing only moves a table's scalars from the
-  projection into the CSE prelude, and reachability keys on name).
+- **Scope view filters to the source CTE.** A user alias can shadow a
+  physical column in the same `SELECT`. Keep row and window scalars inside
+  the CTE so that outer aggregates can use their results.
 - **`projectTableScalars` partitions on the annotation _flags_, not its `kind`.**
   Aggregate is `transitive.hasAggregate && !self.hasWindow`. The derived `kind`
   ranks `window > aggregate`, and the transitive merge unions a dependency's

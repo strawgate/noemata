@@ -70,12 +70,7 @@ afterAll(async () => {
   await client.close();
 });
 
-async function run(
-  sql: string,
-  source: string,
-  scalars: Record<string, string> = {},
-  fusion = false,
-) {
+async function run(sql: string, source: string, scalars: Record<string, string> = {}) {
   const query = compileView(
     clickhouseDialect.parseOrThrow(q.uncached, sql),
     buildView({
@@ -88,7 +83,6 @@ async function run(
         }),
       },
     }),
-    { fusion },
   );
   const response = await client.query({
     query: `${query.sql} SETTINGS output_format_json_quote_64bit_integers = 0`,
@@ -100,34 +94,26 @@ async function run(
 
 const source = "Host, Time, COLUMNS('^(Value|Hidden|Source)$')";
 
-it.each([false, true])(
-  'narrows the inner source and preserves scalar inputs with fusion=%s',
-  async (fusion) => {
-    const [totals, replaced, windows] = await Promise.all([
-      run('SELECT sum(Value) AS total, sum(Hidden) AS hidden FROM samples', source, {}, fusion),
-      run('SELECT Source FROM samples ORDER BY Time', source, { Source: 'Source * 2' }, fusion),
-      run(
-        'SELECT PreviousTotal FROM samples',
-        source,
-        {
-          Previous: 'lagInFrame(toNullable(Value)) OVER (PARTITION BY Host ORDER BY Time)',
-          PreviousTotal: 'sum(ifNull(Previous, 0))',
-        },
-        fusion,
-      ),
-    ]);
-    expect(
-      [totals, replaced, windows].map((result) => ({
-        narrowed: !result.sql.includes("COLUMNS('^(Value|Hidden|Source)$')"),
-        rows: result.rows,
-      })),
-    ).toEqual([
-      { narrowed: true, rows: [{ total: 12, hidden: 50 }] },
-      { narrowed: true, rows: [{ Source: 4 }, { Source: 6 }] },
-      { narrowed: true, rows: [{ PreviousTotal: 5 }] },
-    ]);
-  },
-);
+it('narrows the inner source and preserves scalar inputs', async () => {
+  const [totals, replaced, windows] = await Promise.all([
+    run('SELECT sum(Value) AS total, sum(Hidden) AS hidden FROM samples', source),
+    run('SELECT Source FROM samples ORDER BY Time', source, { Source: 'Source * 2' }),
+    run('SELECT PreviousTotal FROM samples', source, {
+      Previous: 'lagInFrame(toNullable(Value)) OVER (PARTITION BY Host ORDER BY Time)',
+      PreviousTotal: 'sum(ifNull(Previous, 0))',
+    }),
+  ]);
+  expect(
+    [totals, replaced, windows].map((result) => ({
+      narrowed: !result.sql.includes("COLUMNS('^(Value|Hidden|Source)$')"),
+      rows: result.rows,
+    })),
+  ).toEqual([
+    { narrowed: true, rows: [{ total: 12, hidden: 50 }] },
+    { narrowed: true, rows: [{ Source: 4 }, { Source: 6 }] },
+    { narrowed: true, rows: [{ PreviousTotal: 5 }] },
+  ]);
+});
 
 it.each([
   [

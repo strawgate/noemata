@@ -1,19 +1,22 @@
-import { capture } from './release_exec.mts';
+import { capture, succeeds } from './release_exec.mts';
 
-/** The commit that a release adds to the public repository. */
-export interface PublicCommit {
-  commit: string;
-  /** Whether `origin/main` of the clone already is this commit. */
-  pushed: boolean;
-}
+/**
+ * The release commit in the public repository clone. `pushed` is true when
+ * `origin/<branch>` already points to the commit. Otherwise, `parent` is the
+ * commit the release commit extends.
+ */
+export type PublicCommit =
+  { pushed: true; commit: string } | { pushed: false; commit: string; parent: string };
 
 /**
  * Creates a commit in the public repository clone with the tree of
- * `releaseCommit` and the clone's `origin/main` as its sole parent. The commit
- * uses the parent commit's author and is checked out on `main`.
+ * `releaseCommit` on `branch`. Use `main` for the latest minor release and
+ * `release/<major>.<minor>` for an earlier one. The parent is `origin/<branch>`,
+ * or `fallbackParent` if that remote branch does not exist. The new commit uses
+ * the parent's author and is checked out on `branch`.
  *
- * Repeated calls reuse the commit. `pushed` is true when `origin/main` already
- * has the release tree.
+ * Repeated calls reuse the commit. `pushed` is true when `origin/<branch>`
+ * already points to a commit with the release tree.
  */
 export function preparePublicCommit(options: {
   clone: string;
@@ -21,28 +24,35 @@ export function preparePublicCommit(options: {
   source: string;
   /** A commit that a ref of `source` points at. */
   releaseCommit: string;
+  branch: string;
+  /** A ref of the clone that names the parent while `origin/<branch>` does not exist. */
+  fallbackParent: string;
   message: string;
 }): PublicCommit {
-  const { clone, source, releaseCommit, message } = options;
+  const { clone, source, releaseCommit, branch, fallbackParent, message } = options;
   const git = (...args: string[]) => capture('git', args, { cwd: clone });
   git('fetch', '--quiet', '--depth', '1', source, releaseCommit);
   const tree = git('rev-parse', 'FETCH_HEAD^{tree}');
-  const tip = git('rev-parse', 'origin/main');
-  const checkOut = (commit: string) => git('checkout', '--quiet', '-B', 'main', commit);
-  if (git('rev-parse', `${tip}^{tree}`) === tree) {
-    checkOut(tip);
-    return { commit: tip, pushed: true };
+  const remote = `refs/remotes/origin/${branch}`;
+  const branchExists = succeeds('git', ['rev-parse', '--verify', '--quiet', remote], {
+    cwd: clone,
+  });
+  const parent = git('rev-parse', `${branchExists ? remote : fallbackParent}^{commit}`);
+  const checkOut = (commit: string) => git('checkout', '--quiet', '-B', branch, commit);
+  if (branchExists && git('rev-parse', `${parent}^{tree}`) === tree) {
+    checkOut(parent);
+    return { commit: parent, pushed: true };
   }
   const head = git('rev-parse', 'HEAD');
   // An earlier run created the commit and stopped before the push.
   if (
-    git('rev-list', '--parents', '-n', '1', head) === `${head} ${tip}` &&
+    git('rev-list', '--parents', '-n', '1', head) === `${head} ${parent}` &&
     git('rev-parse', `${head}^{tree}`) === tree
   ) {
-    return { commit: head, pushed: false };
+    return { commit: head, parent, pushed: false };
   }
-  const [name, email] = git('log', '-1', '--format=%an%n%ae', tip).split('\n');
-  const commit = capture('git', ['commit-tree', tree, '-p', tip, '-m', message], {
+  const [name, email] = git('log', '-1', '--format=%an%n%ae', parent).split('\n');
+  const commit = capture('git', ['commit-tree', tree, '-p', parent, '-m', message], {
     cwd: clone,
     env: {
       GIT_AUTHOR_NAME: name,
@@ -52,5 +62,5 @@ export function preparePublicCommit(options: {
     },
   });
   checkOut(commit);
-  return { commit, pushed: false };
+  return { commit, parent, pushed: false };
 }

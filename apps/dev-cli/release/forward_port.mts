@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { cherryPick } from './backport_picks.mts';
 import { ReleaseError } from './release_errors.mts';
 import { capture, run } from './release_exec.mts';
+import { stampReleaseCommit } from './release_gates.mts';
 import { RELEASE_LABELS } from './release_labels.mts';
 import { fetchReleaseRefs, outstandingForwardPort, resolvePatchBranch } from './release_state.mts';
 
@@ -48,6 +49,7 @@ function forwardPort(): void {
     process.stdout.write(`\nPicked ${outstanding.commit.slice(0, 12)} onto \`${branch}\`.\n`);
     return;
   }
+  stampReleaseCommit(here);
   run('git', ['push', '--set-upstream', 'origin', branch], here);
   run(
     'gh',

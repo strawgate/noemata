@@ -65,15 +65,15 @@ test('all shipped fragment declarations have a specific SQL role', () => {
   }
   expect(missing).toEqual([]);
   expect(Object.fromEntries(Object.entries(counts).sort())).toEqual({
-    data_type: 192,
-    expression: 8163,
-    group_by: 1580,
-    identifier: 2167,
+    data_type: 216,
+    expression: 8342,
+    group_by: 1601,
+    identifier: 2182,
     order_by: 6,
-    predicate: 1878,
-    relation: 2779,
-    select_item: 6622,
-    statement: 82,
+    predicate: 1871,
+    relation: 2784,
+    select_item: 7294,
+    statement: 97,
   });
 });
 
@@ -85,7 +85,7 @@ test.each([
   ],
   [
     '@frames/@claude_code/detectors.workflows.json',
-    'workflows/mcp_server_gone/execute/steps/1/@expr/query/full_join/from/@expr/workflow_state/defaults/@expr/query/sql',
+    'workflows/telemetry_coverage/execute/threshold/from/@expr/query/sql',
     'statement',
   ],
   [

@@ -43,25 +43,6 @@ export class AliasCapturesPhysicalTableError extends Error {
   }
 }
 
-/** Thrown when a fused query output alias conflicts with a promoted view scalar. */
-export class AliasShadowsCommonExpressionError extends Error {
-  readonly alias: string;
-
-  constructor(alias: string) {
-    super(
-      `Query output alias "${alias}" conflicts with the view scalar "${alias}" of the same ` +
-        `name (both bind "${alias}" at the same query level). Rename the alias, or reference ` +
-        `the "${alias}" view scalar instead of redefining it.`,
-    );
-    this.name = 'AliasShadowsCommonExpressionError';
-    this.alias = alias;
-  }
-
-  static is(value: unknown): value is AliasShadowsCommonExpressionError {
-    return value instanceof AliasShadowsCommonExpressionError;
-  }
-}
-
 /** Thrown when table scalars contain a cyclic dependency. */
 export class CyclicScalarDependencyError extends Error {
   readonly table: string;

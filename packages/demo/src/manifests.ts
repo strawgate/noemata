@@ -41,14 +41,14 @@ export async function readObject<T extends K8sObject>(
 }
 
 /** Parses `config.yaml` from the named ConfigMap. */
-export async function readCollectorConfig(
+export async function readCollectorConfig<T = { processors: Record<string, unknown> }>(
   relativePath: string,
   configMapName: string,
-): Promise<{ processors: Record<string, unknown> }> {
+): Promise<T> {
   const configMap = await readObject<K8sObject & { data: { 'config.yaml': string } }>(
     relativePath,
     'ConfigMap',
     configMapName,
   );
-  return yaml.parse(configMap.data['config.yaml']);
+  return yaml.parse(configMap.data['config.yaml']) as T;
 }

@@ -22,7 +22,7 @@ two points: where an author wrote it, and where it leaves for the database.
                  SQL text ──parse──▶ AST ──reduce──┘
                                                  │
    compiled      view expansion · macro expansion · reachability
-   per context   scan narrowing · pruning · fusion        (QueryNode ▶ QueryNode)
+   per context   scan narrowing · pruning · assembly        (QueryNode ▶ QueryNode)
                                                  │
    executed             ┌────────────────────────┴───────────────────┐
                  in-memory plan over Arrow tables       AST ──print──▶ SQL ──▶ ClickHouse
@@ -47,7 +47,7 @@ The pipeline replaces that with one representation. The rules:
   functions aggregate, it expands macros, and it prints. It does not know what
   a view is.
 - **The compiler owns views.** Expansion, reachability, narrowing, pruning and
-  fusion are walks and rewrites over `QuerySelectNode`, dialect-free.
+  assembly are walks and rewrites over `QuerySelectNode`, dialect-free.
 - **No text scan stands in front of a walk.** Every regex over SQL in the
   compiler today is a prefilter added ahead of a parse that was expensive,
   each documented as over-approximating in the safe direction. With the tree
@@ -196,21 +196,12 @@ The compiler passes, each a walk or a `transform` over the tree. In order:
    no filter. Reads `aggregate_call.filter`, which is where a measure's
    `scope`, a macro's `where`, and a user's `countIf` condition all end up
    after §2.2. Replaces `reachedScopeUnion` and `queryWritesAggregate`.
-5. **Pruning.** Drop `WITH` entries nothing reaches, and drop unreferenced
-   scalars from each table CTE's projection unless the root selects columns
-   dynamically. §8.2 shows unreferenced entries cost nothing to ClickHouse,
-   so this pass exists for readability and for keeping the emitted statement
-   small, not for speed.
-6. **Assembly.** Wrap the user's select in a derived table under the `WITH`
-   prelude. This is what every query gets. Fusion is a separate, opt-in pass
-   (`assembly: { fusion: true }` on the compiler): when the root is a single
-   `QuerySelectNode` with no `with` of its own and no set operation — a field
-   check — it prepends the prelude directly (inline), or, when the select is
-   a bare `SELECT * FROM t`, merges the table's projection and `where` into it
-   (passthrough). Fusion is one `transform` on the select's payload, and the
-   two guards the fused shapes need — the alias-shadow check and the
-   promotion scoping — live in the same module, so switching it on touches
-   nothing else. `fuse_raw.ts`, its probe parse, and `generate` go.
+5. **Pruning.** Use the reached names to select scalar bindings and row
+   scalars once, in declaration order. Dynamic projections reach all row
+   scalars except internal aliases of their own physical columns. Include
+   those aliases only when the query or another reached scalar reads them.
+6. **Assembly.** Put generated scalar bindings and table CTEs outside the
+   user's select. With no generated entries, emit the user query directly.
 
 All six passes live in `@noemata/sql` (§4.10), because none of them reads
 ClickHouse syntax once the dialect has parsed. The dialect contributes
@@ -403,40 +394,13 @@ what lets the sequence in §6 change the renderer in one PR.
 `validate` (120 frame states on live data) and the integration
 suites run after every PR in the sequence as the behavioural check.
 
-### 4.3 Wrap by default; fusion is an optimisation
+### 4.3 Scope generated tables separately
 
-The compiler's shape classification (`passthrough` / `inline` / `wrap`) was
-built for an analyzer cliff: on the server version then deployed, a wide
-`SELECT *` nested under another cost ~9 s (`system.metric_log`, 1,777
-columns). On 26.7.5.10 the same query costs 0.26 s against 0.18 s flat, and
-the three assembly shapes measure 0.18 / 0.25 / 0.33 s on that table and
-0.06 s each — the round trip — on a 24-column pack table (§8.1).
-
-Wrapping is also correct where the analysis it replaces was a guard.
-ClickHouse resolves a top-level scalar CTE over a same-named column at the top
-level and under it inside a derived table:
-
-```sql
-WITH sum(Count) AS Sum SELECT Sum FROM (SELECT 7 AS Sum, 1 AS Count)                       -- 1, hijacked
-WITH sum(Count) AS Sum SELECT * FROM (SELECT Sum AS S FROM (SELECT 7 AS Sum, 1 AS Count))  -- 7
-WITH 999 AS number SELECT sum(number) FROM numbers(3)                                      -- 2997, hijacked
-WITH 999 AS number SELECT * FROM (SELECT sum(number) AS s FROM numbers(3))                  -- 3
-```
-
-Inside the wrap the user's own aliases and their table's physical columns
-win, and a CTE nothing shadows is still visible. So the alias-shadow check
-(`AliasShadowsCommonExpressionError`) and the promotion scoping that
-`classifyOpaque` reports the FROM table for are both answered by scope. Under
-the wrap they are retained only for the fused shapes, where the user's select
-is at the top level. `ORDER BY`, `LIMIT`, `LIMIT BY`, `SETTINGS` and
-`GROUP BY … WITH TOTALS` survive the wrap; a trailing `FORMAT` does not, and
-the dialect refuses a statement that carries one (`FormatClauseError`), since
-the engine chooses the wire format.
-
-Fusion is kept as an opt-in pass rather than deleted: 0.15 s on a wide table
-is worth having back. On a `QuerySelectNode` it is a field check and one
-`transform`, it no longer needs a parse, and its tests stay in the suite under
-the flag — so reinstating it by default is a one-line change, not a rewrite.
+Keep view filters in a separate `SELECT` from user aliases. For example,
+`SELECT 2 AS Time FROM samples` must still apply the view's `Time > 1`
+predicate to the source column. A query with generated bindings uses
+`WITH samples AS (...) SELECT * FROM (<query>)`. This keeps the user's
+aliases and `WITH` entries local to the query.
 
 ### 4.4 A fallback is text, re-parsed in position
 
@@ -633,13 +597,7 @@ add the semantic gate in §4.2.
 5. **Parse raw text at the boundary.** #1056, stacked on #1054: §2.2 with the
    two normalisations. `buildQueryInstructionNode` hands a raw statement to
    `engine.queryDialect.parseOrRaw` and lowers a structured one to its select
-   node, so the compiler reads one shape; `classifyUserQuery`, the alias and
-   dynamic-column checks, hoisting, the passthrough fusion and the collapse
-   all read select nodes. `classifyOpaque`, its AST allowlists,
-   `rawTopLevelAliases`, `statementSelectsDynamicColumns`, the sealed mask and
-   `fuse_raw.ts` are gone. Reachability is exact for a raw query, so an
-   unreferenced re-aliased scalar no longer keeps its CTE and a raw `WITH`
-   hoists like a structured one. The dialect inlines bound identifier
+   node. The dialect inlines bound identifier
    placeholders itself and carries bound values on the nodes that name
    them; a value no placeholder names is not forwarded. Still on polyglot:
    `resolveQueryBindings`' reference extraction and the in-memory planner
@@ -649,9 +607,7 @@ add the semantic gate in §4.2.
    package builds from its lowered view and annotations (§4.10; it moves to
    frames once PR 7 makes the classification a node walk). Wrap is the
    assembly for every query with a prelude; a query with nothing to prepend
-   stands alone. Fusion is `CompileOptions.fusion`, one module holding the
-   passthrough, the collapse, the inline placement, the user-`WITH` hoist and
-   the alias-shadow check; reinstating it is one default. Aggregate promotion
+   stands alone. Aggregate promotion
    stays scoped to the sole `FROM` table under every assembly, since that is
    what keeps an engine-derived aggregate's bare column from binding leftmost
    across a JOIN, which the wrap does not answer; narrowing also requires that
@@ -741,8 +697,6 @@ Ruled on 2026-09-02:
 
 - **Snapshot churn in PR 3** — accepted. Every rendered-SQL snapshot moves
   once under the semantic gate.
-- **Fusion** — opt-in, off by default, kept easy to reinstate (§4.3, §2.3
-  step 6).
 - **Where the IR and compiler live** — a new `@noemata/sql` package that
   also takes over `@noemata/std`'s `sql/` directory (§4.10).
 - **In-memory execution in a worker** — not now, but the plan and executor
@@ -767,8 +721,7 @@ is 0.06 s and is included in every timing.
 | wrap     | 0.06 s                | 0.33 s                           |
 
 `DESCRIBE (SELECT * FROM (SELECT * FROM system.metric_log))`: 0.26 s, against
-0.18 s flat. The ~9 s recorded for the same query when the fusion machinery
-was built does not reproduce on 26.7.5.10. No shipped pack view reads a table
+0.18 s flat. The ~9 s recorded for the same query in early tests does not reproduce on 26.7.5.10. No shipped pack view reads a table
 wider than about 32 columns.
 
 ### 8.2 Unreferenced `WITH` entries

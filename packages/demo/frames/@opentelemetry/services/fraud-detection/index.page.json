@@ -449,6 +449,13 @@
                   "infrastructure": {
                     "title": "Infrastructure",
                     "@block/use": "@frames/@opentelemetry/services/{ServiceName}/backend.templates.json#/block/backend_infrastructure"
+                  },
+                  "profile": {
+                    "title": "Profile",
+                    "@block/use": {
+                      "ref": "@frames/@opentelemetry/tabs/profile.templates.json#/block/body",
+                      "params": { "frame_link": "none" }
+                    }
                   }
                 }
               }

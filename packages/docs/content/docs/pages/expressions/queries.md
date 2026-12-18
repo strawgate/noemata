@@ -241,6 +241,7 @@ Read one value with `@expr/get` and `from`, and select a result with `@expr/case
 - `db.clickhouse.cluster` is the cluster name. It is null when the project config sets `db.clickhouse.cluster` to `false`.
 - `collect.schema.owner` is `noemata` or `collector`, the resolved variant of the project config's `collect.schema`.
 - `collect.schema.default_retention` is the project's `collect.schema.noemata.default_retention`, such as `7d`. It has no row when the owner is `collector` or the project does not set it.
+- `collect.signals.profiles` is `true` when the project config sets `collect.signals.profiles` to `true`. Otherwise it has no row.
 - `integrations.<id>.<key>` is a setting listed in the integration's `revision_settings` manifest field and set under `integrations.installed.<id>` in the project config, such as `integrations.clickhouse.compatibility`. Unset settings have no row.
 - Pages, workflow runs, and resource evaluation read the settings recorded for the revision that contains their files. The CLI's `validate`, `test`, `run`, and `screenshot` read `.settings.json` from the disk draft. Servers using `fs.local` also read the file from the disk draft. The CLI writes the file from the project config.
 - The expression fails when its context has no deployment settings or the revision has no `.settings.json`.

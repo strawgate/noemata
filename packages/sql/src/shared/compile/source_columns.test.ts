@@ -18,21 +18,8 @@ const source = q.uncached.select({
   from: q.uncached.ident('raw_metrics'),
 });
 
-/** The projected row scalar `name` of `body`. */
-function projected(
-  name: string,
-  body: QueryExpressionNode,
-  references: ReadonlySet<string> | undefined,
-  window = false,
-): TableProjection['scalars'][number] {
-  return {
-    name,
-    body,
-    references,
-    window,
-    item: projectedItem(q.cached, name, body),
-    internal: false,
-  };
+function projected(name: string, body: QueryExpressionNode) {
+  return [name, { body, item: projectedItem(q.cached, name, body) }] as const;
 }
 
 const projection: TableProjection = {
@@ -45,8 +32,8 @@ const projection: TableProjection = {
     { greater_than: {} },
     q.uncached.ident('Start'),
   ),
-  scalars: [
-    projected('Series', q.uncached.call('hash', [q.uncached.ident('Host')]), new Set(['Host'])),
+  scalars: new Map([
+    projected('Series', q.uncached.call('hash', [q.uncached.ident('Host')])),
     projected(
       'Prev',
       q.uncached.over(
@@ -56,38 +43,24 @@ const projection: TableProjection = {
           order_by: [q.uncached.sort(q.uncached.ident('Time'))],
         }),
       ),
-      new Set(['Value', 'Series', 'Time']),
-      true,
     ),
-    projected('Unused', q.uncached.syntax.expression('unreadable'), undefined),
-  ],
+  ]),
 };
-
-/** The candidate `name` of `body` with its entry. */
-function binding(
-  name: string,
-  body: QueryExpressionNode,
-  references: ReadonlySet<string>,
-): Assembly['cses'][number] {
-  return { name, body, references, entry: withEntry(q.cached, name, body) };
-}
 
 function assembly(body: QueryNode): Assembly {
   return {
     body,
     tables: [projection],
     cses: [
-      binding(
+      withEntry(
+        q.cached,
         'Total',
         q.uncached.aggregate('sum', { expressions: [q.uncached.ident('Value')] }),
-        new Set(['Value']),
       ),
-      binding('Start', q.uncached.number(0), new Set()),
+      withEntry(q.cached, 'Start', q.uncached.number(0)),
     ],
-    keep: new Set(['metrics', 'Series', 'Prev', 'Total', 'Start']),
     dynamic: false,
     hidden: new Set(),
-    inline: false,
     build: testInterning.cached,
   };
 }
@@ -161,7 +134,7 @@ describe('sourceColumns', () => {
       ...tableIdentifiers(q.cached, 'metrics', 'raw_metrics'),
       table: 'raw_metrics',
       relation: q.uncached.select({ items: [q.uncached.selectStar()], from: source }),
-      scalars: [],
+      scalars: new Map(),
     };
     const declared: TableProjection = {
       ...nested,
@@ -178,7 +151,6 @@ describe('sourceColumns', () => {
         }),
       ),
       cses: [],
-      keep: new Set(['metrics']),
     };
     expect({
       undeclared: sourceColumns(input, nested, structuralDialect),
@@ -191,13 +163,12 @@ describe('sourceColumns', () => {
       name: 'metrics',
       ...tableIdentifiers(q.cached, 'metrics', 'raw_metrics'),
       table: 'raw_metrics',
-      scalars: [
+      scalars: new Map([
         projected(
           'Value',
           q.uncached.binary(q.uncached.ident('Value'), { multiply: {} }, q.uncached.number(2)),
-          new Set(['Value']),
         ),
-      ],
+      ]),
     };
     const input = {
       ...assembly(
@@ -207,7 +178,6 @@ describe('sourceColumns', () => {
         }),
       ),
       cses: [],
-      keep: new Set(['metrics', 'Value']),
     };
     expect(sourceColumns(input, table, structuralDialect)).toEqual({
       required: ['Value'],

@@ -37,7 +37,7 @@ The steps below describe how maintainers contribute in the development repositor
 2. Put tests next to the code in `<filename>.test.ts`.
 3. Add a changeset with `pnpm changeset` when the change's effect reaches users through the `noemata` CLI, whether the changed package is private or published. Changes limited to refactors, tests, tooling, or comments don't need a changeset.
 4. Update the documentation the change affects: the user docs in `packages/docs/content/docs`, the `noemata-overview` skill, and the integration's `frames/README.md`. A new or moved docs page also needs an entry in the sidebar in `apps/website/astro.config.mjs`.
-5. Push and open a pull request. Label it `patch` when the change also belongs in the next patch release, and `next-minor` otherwise.
+5. Push and open a pull request. Label it `patch` when the change also belongs in the next patch release, and `next-minor` otherwise. Add `patch-<major>.<minor>`, such as `patch-0.3`, beside `patch` when the change also belongs in the next patch release of the earlier supported minor release.
 
 ### Pushing from a coding agent
 

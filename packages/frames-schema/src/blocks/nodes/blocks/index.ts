@@ -102,6 +102,7 @@ import {
 import { blocksDocument } from '../../../schema_documents.ts';
 import { registerBlockSchema } from './block_schema_ref.ts';
 import { blockWaterfallSchema, type BlockWaterfall } from './waterfall/waterfall_schema.ts';
+import { blockFlameGraphSchema, type BlockFlameGraph } from './flamegraph/flamegraph_schema.ts';
 import { blockTimelineSchema, type BlockTimeline } from './timeline/timeline_schema.ts';
 import type { BlockWorkflows } from './workflows/workflows_schema.ts';
 import { blockWorkflowsSchema } from './workflows/workflows_schema.ts';
@@ -187,6 +188,7 @@ export type Block =
   | BlockCycle
   | BlockTable
   | BlockWaterfall
+  | BlockFlameGraph
   | BlockTimeline
   | BlockGraph
   | BlockTreemap
@@ -256,6 +258,7 @@ export const blockSchema: Definition<Block> = ts.exact<Block>()(
         blockCycleSchema,
         blockTableSchema,
         blockWaterfallSchema,
+        blockFlameGraphSchema,
         blockTimelineSchema,
         blockGraphSchema,
         blockTreemapSchema,

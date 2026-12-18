@@ -143,12 +143,15 @@ it('keeps external endpoints independent of worktree offsets and preserves disab
   });
 });
 
-it('preserves external collector endpoints and absolute data paths', async () => {
+it('preserves external collector endpoints, collected signals, and absolute data paths', async () => {
   const result = await resolveProjectConfig(
     {
       ...local,
       db: { clickhouse: { binary: { data_dir: '/volume/data' } } },
-      collect: { collector: { external: { hosts: 'https://otel.example:443/prefix' } } },
+      collect: {
+        collector: { external: { hosts: 'https://otel.example:443/prefix' } },
+        signals: { profiles: true },
+      },
       fs: { remote: { disk: true } },
     },
     context,
@@ -157,7 +160,7 @@ it('preserves external collector endpoints and absolute data paths', async () =>
     configuration: {
       db: { clickhouse: { binary: { data_dir: '/volume/data' } } },
       fs: { remote: { disk: true } },
-      collect: { schema: { noemata: {} } },
+      collect: { schema: { noemata: {} }, signals: { profiles: true } },
     },
     endpoints: { collector: 'https://otel.example:443/prefix' },
   });

@@ -20,15 +20,26 @@ const RELEASE_REPO = 'open-telemetry/opentelemetry-collector-releases';
 /** The file in which older releases (such as v0.155.0) list the SHA-256 of every `otelcol-contrib` archive. */
 const CHECKSUMS_FILE = 'opentelemetry-collector-releases_otelcol-contrib_checksums.txt';
 
+export interface InstalledCollector {
+  /** Absolute path of the `otelcol-contrib` symlink to the installed version. */
+  binary: string;
+  /** The concrete version that {@link binary} points at, never `latest`. */
+  version: string;
+}
+
 /**
- * Returns the absolute path of an `otelcol-contrib` binary at
- * {@link version}. Per-version binaries live at
+ * Installs `otelcol-contrib` at {@link version} when it is missing, and
+ * returns its path and concrete version. `latest` reuses the version in the
+ * project's lock file when that binary is present. Per-version binaries live at
  * `~/.noemata/bin/otelcol-contrib-<v>` so older versions stay
  * available for quick swaps; the active version is symlinked at
  * `~/.noemata/bin/otelcol-contrib`. `latest` resolves via the GitHub
  * `releases/latest` endpoint.
  */
-export async function ensureCollectorInstalled(version: string, lockFile: string): Promise<string> {
+export async function ensureCollectorInstalled(
+  version: string,
+  lockFile: string,
+): Promise<InstalledCollector> {
   const activeBin = path.join(NOEMATA_BIN_DIR, 'otelcol-contrib');
   const lock = await readVersionsLock(lockFile);
 
@@ -39,7 +50,7 @@ export async function ensureCollectorInstalled(version: string, lockFile: string
     const cached = path.join(NOEMATA_BIN_DIR, `otelcol-contrib-${locked}`);
     if (await fileExists(cached)) {
       await ensureSymlink(cached, activeBin);
-      return activeBin;
+      return { binary: activeBin, version: locked };
     }
   }
 
@@ -49,7 +60,7 @@ export async function ensureCollectorInstalled(version: string, lockFile: string
   if (await fileExists(versionedBin)) {
     await ensureSymlink(versionedBin, activeBin);
     await updateVersionsLock(lockFile, { 'otelcol-contrib': resolved });
-    return activeBin;
+    return { binary: activeBin, version: resolved };
   }
 
   await fsp.mkdir(NOEMATA_BIN_DIR, { recursive: true });
@@ -66,7 +77,7 @@ export async function ensureCollectorInstalled(version: string, lockFile: string
   }
 
   await updateVersionsLock(lockFile, { 'otelcol-contrib': resolved });
-  return activeBin;
+  return { binary: activeBin, version: resolved };
 }
 
 async function resolveLatestVersion(): Promise<string> {

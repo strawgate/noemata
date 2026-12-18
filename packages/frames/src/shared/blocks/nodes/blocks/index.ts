@@ -46,6 +46,7 @@ import {
   type ElementTable,
 } from '@noemata/frames/shared/blocks/nodes/blocks/table/table_element.ts';
 import type { ElementWaterfall } from '@noemata/frames/shared/blocks/nodes/blocks/waterfall/waterfall_element.ts';
+import type { ElementFlameGraph } from '@noemata/frames/shared/blocks/nodes/blocks/flamegraph/flamegraph_element.ts';
 import type { ElementTimeline } from '@noemata/frames/shared/blocks/nodes/blocks/timeline/timeline_element.ts';
 import { type ElementGraph } from '@noemata/frames/shared/blocks/nodes/blocks/graph/graph_element.ts';
 import { type ElementTreemap } from '@noemata/frames/shared/blocks/nodes/blocks/treemap/treemap_element.ts';
@@ -96,6 +97,7 @@ export type Element =
   | ElementTable
   | ElementColumnSelector
   | ElementWaterfall
+  | ElementFlameGraph
   | ElementTimeline
   | ElementGraph
   | ElementTreemap

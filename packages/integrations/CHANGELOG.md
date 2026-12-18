@@ -1,5 +1,94 @@
 # @noemata/integrations
 
+## 0.4.0
+
+### Minor Changes
+
+- 990adb9: **Breaking:** The Claude Code and Codex packs add cost analysis to their Overview, Cost, and session or thread pages. The Usage tab is now Cost in both packs. Rename `@claude_code/usage` to `@claude_code/cost`, `@codex/usage` to `@codex/cost`, and `tabs/usage.templates.json` to `tabs/cost.templates.json`. Update links, frames, and overrides that use the old names. Session links change from `@claude_code/sessions/{SessionId}/usage` to `/cost`; thread links change from `view=usage` to `view=cost`.
+
+  - The Overview shows cost, cost per turn, cache-miss cost, and active users. It splits cost changes into turns, requests per turn, and cost per request, and ranks models or users by cost change. The Claude Code token heatmaps are removed because they did not follow the time picker or show cost.
+  - The Cost tab lists the most expensive turns and their cost drivers, cache misses by cause, and context at each first request. Claude Code shows cache hit rate in place of cache-write share.
+  - Session and thread pages show cost by turn, context per request with compactions marked, and whether later requests recovered each compaction's cost.
+
+- 4f42479: Claude Code and Codex packs: list activity without transcripts and redact content.
+
+  - Session and thread lists include activity recorded without a transcript. Transcript-dependent fields are null, and the conversation state identifies a missing transcript or redacted text.
+  - `integrations.installed.codex.redact_content` removes prompts, responses, reasoning, tool arguments and results, commands, file changes, and thread titles from stored records. Restart Codex after changing this setting.
+  - With `claude_code.redact_content`, the collector retains MCP server and tool names. The `runaway_loop` workflow compares a per-session hash of each tool input.
+  - Untitled sessions and threads show part of their IDs.
+  - The `transcript_sessions` and `transcript_volume` rollups read the new `sessions` table, and `thread_activity` and `thread_counts` read the new `threads` table. Run `noemata publish` to rebuild the ones you enabled.
+
+- c8e9fa7: Add turn, cache-miss, and compaction cost relations to the Claude Code and Codex packs.
+
+  - Both packs add `turns`, `conversation_requests`, `cache_misses`, and `compaction_costs` query relations. The relations report turn costs including subagents, cache-miss causes and rebuild costs, and compaction costs and savings.
+  - The Claude Code `llm_requests` table splits request costs into uncached input, cache writes, cache reads, and output.
+  - Claude Code terminal-session requests count as main-conversation requests in log and span breakdowns.
+  - The Claude Code `llm_requests` and `session_llm_requests` rollup definitions change. Run `noemata publish` to rebuild enabled rollups.
+  - With `redact_content`, the Claude Code collector retains each request's agent ID, cache-write lifetime, cache outcome, and cache-miss cause.
+
+- f1edc1b: Show Claude Code and Codex cost by user and by repository.
+
+  - Codex has a Users page and a page for each user with their estimated cost, repositories, most expensive turns, and threads. The Codex Cost tab lists cost by user and by repository.
+  - Claude Code can break cost down by user and repository on the Cost tab, and by repository on a user's page.
+  - "What changed most" on both Overview pages can list repositories.
+  - The Claude Code integration sets `OTEL_METRICS_INCLUDE_REPOSITORY=1` in `~/.claude/settings.json`. Run `noemata integration reinstall` and restart Claude Code to collect the repository. Earlier data shows `unknown`.
+  - The Claude Code `usage` rollup has a `Repository` dimension. Run `noemata publish` to rebuild it if you enabled it.
+  - The collector removes credentials from the Git remote URL in Codex transcripts before it stores them. Restart `noemata compose up` to apply the change. Rows that are already stored keep the original URL.
+
+- ea086c2: **Breaking:** The Claude Code and Codex packs ship fewer alert rules and one weekly report per deployment. Remove entries for removed rules from your `detectors.workflows.overrides.json` files, and entries for removed rollups from your `acceleration.resources.overrides.json` files.
+
+  **Claude Code rules**
+
+  - Removed: `mcp_server_gone`, `internal_errors`, `retention_sweep_errors`, `output_rate_change`, `retry_rate_change`, `edit_accept_rate_change`, `fleet_activity_change`, `new_tool`, `ttft_change`, `ttft_regression`, `daily_agent_cost_report`, `version_include_flags_off`, and `approval_friction`. The weekly report states the approval waits.
+  - `cache_miss_cost` replaces `cache_write_share_change` and alerts on the extra cost of a user's cache misses.
+  - `context_overhead` replaces `tool_schema_bloat`, `tool_roster_bloat`, and `system_prompt_bloat`, and states the tokens and the cost.
+  - `spend_over_budget` replaces `spend_30d_over_budget`. Set `monthly_budget` in place of `warning_threshold` and `critical_threshold`. The rule compares a forecast for the calendar month with the budget.
+  - `hook_failures` includes the errors of `hook_blocking_errors`, and `llm_failure_rate` includes those of `api_error_burst`.
+  - `new_extension` replaces `new_plugin`, `new_hook`, `new_skill`, and `new_agent`.
+  - The `threshold` of `context_exhaustion` is a share of the context window, 0.9 by default, in place of a token count.
+  - `rate_limited` counts requests per user over 24 hours, and `tool_failure_rate` excludes Bash.
+
+  **Codex rules**
+
+  - Removed: `ttft_change` and `turn_abort_rate`.
+  - `relaxed_permissions` replaces `sandbox_relaxed` and `approval_policy_never`, and records once per user and combination of permissions in place of once per thread.
+  - `context_utilization_high` alerts above 95% of the context window.
+
+  **Both packs**
+
+  - Rules for new versions, models, users, and MCP servers record change events without an alert level.
+  - The weekly report is one record for the deployment with the cost, what changed, the most expensive turns, and the cost of cache misses.
+  - Removed the Claude Code rollups `event_entrypoints`, `lifecycle_events`, `retention_sweeps`, `tool_definitions`, and `llm_request_installations`, which only removed rules read.
+
+- 25e6497: Add `@block/flamegraph`, which draws a call tree from one row per folded node: `node_id`, `parent_id`, `label` and `value`, with optional `self`, `color` and `detail` columns. Fold stacks and trim small subtrees in the query before passing the rows to the block.
+
+  - Click a frame to zoom into it, and click it again or a caller above it to zoom back out. `Cmd` or `Ctrl` with the mouse wheel zooms around the pointer. Search highlights the matching frames and shows their share of the total. The tooltip shows the total and self values and their shares.
+  - Right-click a frame for its menu. Turning off **Click to zoom** opens the menu with a plain click.
+  - `orientation` draws the root at the top (`icicle`, the default) or at the bottom (`flame`).
+  - The new `profile_frame_type` palette colours the OTel `profile.frame.type` values and `unsymbolized`.
+  - `limit` sets the most nodes the block draws, 500,000 by default. The block fails with an error above it, and the query returns at most one row more.
+  - `node_trigger` takes the `click`, `link`, and `peek` arms of a table row trigger. Its action appears as a button on the hovered frame and in the frame's menu, and `as` publishes the frame whose triggerable opened.
+
+  `@block/flamegraph` raises `schema_version` to 19.
+
+- a954928: The `@opentelemetry` pack declares `otel_profiles` and adds the `@opentelemetry/views/profiles` view. When `collect.schema` names `noemata`, publication creates the table with the exporter's columns and sort key. Its `text` indexes require ClickHouse 26.2 or later.
+
+  For eBPF on-CPU rows, `SampleValue` counts timestamps because `Values` is empty. The exporter hashes function and file names into `StackHash`, so unsymbolized stacks of equal depth can share a hash. `StackId` also includes addresses, line numbers, and mapping files.
+
+### Patch Changes
+
+- 5a5d4dc: `collect.signals.profiles` in `noemata.json` states whether the project collects CPU profiles. The default is `false`. With `true`, the managed collector receives OTLP profiles and writes them to `otel_profiles`; it must be version 0.156.0 or later. For an external collector, set it to `true` when that collector runs a profiles pipeline.
+
+  When `collect.schema` is `{ "collector": {} }` and the setting is not `true`, the `@opentelemetry` profiles view returns no rows and publication declares no stored columns on `otel_profiles`, so a database without the table causes no errors. The Profile tab then explains how to enable profiles.
+
+- cbb7d01: The `@opentelemetry` service, host, and pod pages now include a Profile tab with profiled CPU over time, an on-CPU flame graph, and the ten functions with the most self time. Unsymbolized frames appear in red; frames below 0.1% of total CPU time are omitted. A frame's action button opens a drawer listing the services, pods, and hosts with CPU time in that frame. Each row links to its entity page and shows estimated on-demand CPU cost per year from the pack's cloud pricing table, matched by `host.type`, `cloud.provider`, and `cloud.region`. The drawer shows total cost, self cost, and the share of frame CPU time without a matching price. On host and pod pages, a frame links to a service when all stacks through the frame come from that service. When no profile rows match the page's time range and filters, the tab explains the collector's profiles-pipeline requirement. Browser service pages and Kubernetes namespace, cluster, node, and workload pages do not include the tab.
+- b16b1e7: - The `@opentelemetry` process (PID) page has Overview and Profile tabs. Profile shows the process's profiled CPU, flame graph, and top functions, matched by host and PID. The profiles view names the profiler's executable name `ProcessExecutableName`, because hostmetrics reports a different process name for many processes.
+  - The frame drawer is one list of values: CPU time, self time, cost, and the service, pod, host, and process that its stacks run in. A row with one entity links to the entity's page, and a process links to its PID page under its hostmetrics name. A row with several entities shows their count, which opens a drawer with a table of them. The drawer no longer shows a description under its title.
+  - Selecting a row of **Top functions by self time** opens a drawer with the function's CPU time, self time, share of on-CPU time, and estimated CPU cost per year. Its source, caller, callee, service, pod, host, and process rows follow the frame drawer's rows.
+  - The Profile tab's flame graph, frame drawer, and function drawer show each run of consecutive frames that have no function name and the same binary as one `<binary> (unresolved)` frame. The profiles view adds `MergedFrameLabels`, `MergedFrameFiles`, and `MergedFrameBinaries` for these stacks.
+  - In `@block/flamegraph`, a plain click on a frame opens its menu. **Click to zoom** is off by default. Dragging outside the frames pans a zoomed view and scrolls the rows. The pointer shows a hand where dragging can move the view.
+  - Menu items use the pointer cursor.
+
 ## 0.3.1
 
 ### Patch Changes

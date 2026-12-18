@@ -18,6 +18,18 @@
             }
           },
           "OrganizationId": "LogAttributes['organization.id']",
+          "Repository": {
+            "value": {
+              "expression": "if(LogAttributes['vcs.repository.name'] = '' OR LogAttributes['vcs.owner.name'] = '', LogAttributes['vcs.repository.name'], concat(LogAttributes['vcs.owner.name'], '/', LogAttributes['vcs.repository.name']))",
+              "title": "Repository"
+            }
+          },
+          "RepositoryLabel": {
+            "value": {
+              "expression": "coalesce(nullif(Repository, ''), 'unknown')",
+              "title": "Repository"
+            }
+          },
           "Model": "LogAttributes['model']",
           "ModelFamily": {
             "value": {
@@ -72,7 +84,41 @@
                 }
               }
             }
-          }
+          },
+          "Worktree": "extract(LogAttributes['cwd'], '/worktrees/([^/]+)')",
+          "Workspace": "if(Worktree != '', Worktree, arrayStringConcat(arraySlice(splitByChar('/', LogAttributes['cwd']), -2), '/'))",
+          "GitBranch": "LogAttributes['gitBranch']",
+          "SessionTitle": {
+            "value": {
+              "expression": "coalesce(nullif(anyIf(LogAttributes['customTitle'], EventName = 'transcript.custom-title'), ''), nullif(anyIf(LogAttributes['aiTitle'], EventName = 'transcript.ai-title'), ''), '')",
+              "title": "Session title"
+            }
+          },
+          "SessionLabel": {
+            "value": {
+              "expression": "coalesce(nullif(SessionTitle, ''), concat('Session ', left(nullif(any(SessionId), ''), 8)), 'Untitled session')",
+              "title": "Session"
+            }
+          },
+          "SessionWorkspace": {
+            "value": {
+              "expression": "anyIf(Workspace, Workspace != '')",
+              "title": "Workspace"
+            }
+          },
+          "SessionBranch": {
+            "value": {
+              "expression": "anyIf(GitBranch, GitBranch != '')",
+              "title": "Branch"
+            }
+          },
+          "SessionEntrypoint": {
+            "value": {
+              "expression": "anyIf(Entrypoint, Entrypoint != '')",
+              "title": "Entrypoint"
+            }
+          },
+          "MessageCount": "toUInt32(uniqIf(LogAttributes['uuid'], EventName IN ('transcript.user', 'transcript.assistant')))"
         }
       }
     },
@@ -132,6 +178,32 @@
           }
         }
       },
+      "sessions": {
+        "table": {
+          "from": "logs",
+          "where": "SessionId != '' AND (ScopeName = 'com.anthropic.claude_code.transcript' OR (ScopeName = 'com.anthropic.claude_code.events' AND EventName IN ('user_prompt', 'api_request')))",
+          "with": {
+            "SessionCount": {
+              "value": {
+                "expression": "toUInt32(uniqIf(SessionId, SessionId != ''))",
+                "title": "Sessions"
+              }
+            },
+            "TranscriptMessageCount": {
+              "value": {
+                "expression": "if(countIf(IsTranscript) > 0, MessageCount, NULL)",
+                "title": "Messages"
+              }
+            },
+            "ConversationState": {
+              "value": {
+                "expression": "multiIf(countIf(EventName IN ('transcript.user', 'transcript.assistant')) = 0, 'not_collected', countIf(EventName IN ('transcript.user', 'transcript.assistant') AND LogAttributes['message'] != '') = 0, 'redacted', 'available')",
+                "title": "Conversation"
+              }
+            }
+          }
+        }
+      },
       "transcripts": {
         "table": {
           "from": "logs",
@@ -139,51 +211,17 @@
           "with": {
             "TranscriptType": "LogAttributes['type']",
             "Cwd": "LogAttributes['cwd']",
-            "Worktree": "extract(LogAttributes['cwd'], '/worktrees/([^/]+)')",
-            "Workspace": "if(Worktree != '', Worktree, arrayStringConcat(arraySlice(splitByChar('/', LogAttributes['cwd']), -2), '/'))",
-            "GitBranch": "LogAttributes['gitBranch']",
             "IsSidechain": "LogAttributes['isSidechain'] = 'true'",
             "Slug": "LogAttributes['slug']",
             "OriginalTimestamp": "parseDateTime64BestEffortOrNull(LogAttributes['timestamp'])",
-            "SessionTitle": {
-              "value": {
-                "expression": "coalesce(nullif(anyIf(LogAttributes['customTitle'], EventName = 'transcript.custom-title'), ''), nullif(anyIf(LogAttributes['aiTitle'], EventName = 'transcript.ai-title'), ''), '')",
-                "title": "Session title"
-              }
-            },
-            "SessionLabel": {
-              "value": {
-                "expression": "coalesce(nullif(SessionTitle, ''), 'Untitled session')",
-                "title": "Session"
-              }
-            },
-            "SessionWorkspace": {
-              "value": {
-                "expression": "anyIf(Workspace, Workspace != '')",
-                "title": "Workspace"
-              }
-            },
-            "SessionBranch": {
-              "value": {
-                "expression": "anyIf(GitBranch, GitBranch != '')",
-                "title": "Branch"
-              }
-            },
-            "SessionEntrypoint": {
-              "value": {
-                "expression": "anyIf(Entrypoint, Entrypoint != '')",
-                "title": "Entrypoint"
-              }
-            },
-            "MessageCount": "toUInt32(uniqIf(LogAttributes['uuid'], EventName IN ('transcript.user', 'transcript.assistant')))",
             "TranscriptSessionCount": "toUInt32(uniqIf(SessionId, SessionId != ''))"
           }
         }
       },
-      "llm_requests": {
+      "request_events": {
         "table": {
           "from": "events",
-          "where": "EventName = 'api_request'",
+          "where": "EventName IN ('api_request', 'compaction')",
           "with": {
             "ApiCost": {
               "value": {
@@ -203,17 +241,75 @@
             "QuerySource": "LogAttributes['query_source']",
             "Speed": "LogAttributes['speed']",
             "DurationMs": "toFloat64OrNull(LogAttributes['duration_ms'])",
-            "ClientRequestId": "LogAttributes['client_request_id']",
             "AgentName": "LogAttributes['agent.name']",
-            "SkillName": "LogAttributes['skill.name']",
-            "McpServerName": "LogAttributes['mcp_server.name']",
-            "McpToolName": "LogAttributes['mcp_tool.name']",
             "RequestClass": {
               "value": {
-                "expression": "multiIf(QuerySource IN ('main', 'sdk'), 'main', QuerySource LIKE 'agent:%' OR QuerySource = 'subagent' OR AgentName != '', 'agent', QuerySource != '', 'auxiliary', '')",
+                "expression": "multiIf(QuerySource IN ('main', 'sdk') OR startsWith(QuerySource, 'repl_main_thread'), 'main', QuerySource LIKE 'agent:%' OR QuerySource = 'subagent' OR AgentName != '', 'agent', QuerySource != '', 'auxiliary', '')",
                 "title": "Request class"
               }
             },
+            "AgentId": "LogAttributes['agent_id']",
+            "ApiCacheWrite5mTokens": "toInt64OrNull(LogAttributes['cache_creation_5m_tokens'])",
+            "ApiCacheWrite1hTokens": "toInt64OrNull(LogAttributes['cache_creation_1h_tokens'])",
+            "PromptTokens": {
+              "value": {
+                "expression": "coalesce(ApiInputTokens, 0) + coalesce(ApiCacheReadTokens, 0) + coalesce(ApiCacheCreationTokens, 0)",
+                "title": "Context tokens"
+              }
+            },
+            "ContextWindowTokens": "if(match(Model, 'haiku-4|(opus|sonnet)-4-[0-5]|claude-3'), 200000, 1000000)",
+            "CacheReadPriceRatio": "multiIf(match(Model, '(fable|mythos)-5-[12]'), 0.025, match(Model, '(opus|sonnet)-5-5'), 0.05, 0.1)",
+            "PromptWriteWeight": "coalesce(ApiInputTokens, 0) + 1.25 * (coalesce(ApiCacheCreationTokens, 0) - coalesce(ApiCacheWrite1hTokens, 0)) + 2 * coalesce(ApiCacheWrite1hTokens, 0)",
+            "InputTokenPrice": "if(QuerySource = 'web_search_tool', NULL, ApiCost / nullif(PromptWriteWeight + CacheReadPriceRatio * coalesce(ApiCacheReadTokens, 0) + 5 * coalesce(ApiOutputTokens, 0), 0))",
+            "ApiInputCost": {
+              "value": {
+                "expression": "InputTokenPrice * coalesce(ApiInputTokens, 0)",
+                "title": "Uncached input cost",
+                "format": {
+                  "currency": "USD"
+                }
+              }
+            },
+            "ApiCacheWriteCost": {
+              "value": {
+                "expression": "InputTokenPrice * (PromptWriteWeight - coalesce(ApiInputTokens, 0))",
+                "title": "Cache write cost",
+                "format": {
+                  "currency": "USD"
+                }
+              }
+            },
+            "ApiCacheReadCost": {
+              "value": {
+                "expression": "InputTokenPrice * CacheReadPriceRatio * coalesce(ApiCacheReadTokens, 0)",
+                "title": "Cache read cost",
+                "format": {
+                  "currency": "USD"
+                }
+              }
+            },
+            "ApiOutputCost": {
+              "value": {
+                "expression": "InputTokenPrice * 5 * coalesce(ApiOutputTokens, 0)",
+                "title": "Output cost",
+                "format": {
+                  "currency": "USD"
+                }
+              }
+            },
+            "IsConversationRequest": "EventName = 'api_request' AND RequestClass IN ('main', 'agent')"
+          }
+        }
+      },
+      "llm_requests": {
+        "table": {
+          "from": "request_events",
+          "where": "EventName = 'api_request'",
+          "with": {
+            "ClientRequestId": "LogAttributes['client_request_id']",
+            "SkillName": "LogAttributes['skill.name']",
+            "McpServerName": "LogAttributes['mcp_server.name']",
+            "McpToolName": "LogAttributes['mcp_tool.name']",
             "RequestClassLabel": {
               "value": {
                 "expression": "coalesce(nullif(RequestClass, ''), 'unattributed')",
@@ -299,6 +395,49 @@
                 "expression": "max(ApiInputTokens + ApiCacheReadTokens + coalesce(ApiCacheCreationTokens, 0))",
                 "title": "Peak context tokens"
               }
+            },
+            "ApiInputCostTotal": {
+              "value": {
+                "expression": "sum(ApiInputCost)",
+                "title": "Uncached input cost",
+                "format": {
+                  "currency": "USD"
+                }
+              }
+            },
+            "ApiCacheWriteCostTotal": {
+              "value": {
+                "expression": "sum(ApiCacheWriteCost)",
+                "title": "Cache write cost",
+                "format": {
+                  "currency": "USD"
+                }
+              }
+            },
+            "ApiCacheReadCostTotal": {
+              "value": {
+                "expression": "sum(ApiCacheReadCost)",
+                "title": "Cache read cost",
+                "format": {
+                  "currency": "USD"
+                }
+              }
+            },
+            "ApiOutputCostTotal": {
+              "value": {
+                "expression": "sum(ApiOutputCost)",
+                "title": "Output cost",
+                "format": {
+                  "currency": "USD"
+                }
+              }
+            },
+            "PeakContextUsed": {
+              "value": {
+                "expression": "max(PromptTokens / ContextWindowTokens)",
+                "title": "Peak context used",
+                "format": "percent"
+              }
             }
           }
         }
@@ -335,12 +474,19 @@
           "where": "EventName = 'tool_result'",
           "with": {
             "ToolName": "if(LogAttributes['tool_name'] = 'mcp_tool' AND McpToolName != '', concat('mcp__', McpServerName, '__', McpToolName), LogAttributes['tool_name'])",
-            "McpServerName": "replaceRegexpAll(JSONExtractString(LogAttributes['tool_parameters'], 'mcp_server_name'), '[^a-zA-Z0-9_-]', '_')",
-            "McpToolName": "JSONExtractString(LogAttributes['tool_parameters'], 'mcp_tool_name')",
+            "McpServerName": "replaceRegexpAll(coalesce(nullif(LogAttributes['mcp_server.name'], ''), JSONExtractString(LogAttributes['tool_parameters'], 'mcp_server_name')), '[^a-zA-Z0-9_-]', '_')",
+            "McpToolName": "coalesce(nullif(LogAttributes['mcp_tool.name'], ''), JSONExtractString(LogAttributes['tool_parameters'], 'mcp_tool_name'))",
             "ToolUseId": "LogAttributes['tool_use_id']",
             "ToolSuccess": "LogAttributes['success'] = 'true'",
             "DurationMs": "toFloat64OrNull(LogAttributes['duration_ms'])",
             "ToolInput": "LogAttributes['tool_input']",
+            "ToolInputHash": "coalesce(nullif(LogAttributes['tool_input_hash'], ''), if(ToolInput != '', toString(cityHash64(ToolInput)), ''))",
+            "ToolInputLabel": {
+              "value": {
+                "expression": "if(ToolInput = '' AND ToolInputHash != '', 'removed by redact_content', ToolInput)",
+                "title": "Input"
+              }
+            },
             "ToolParameters": "LogAttributes['tool_parameters']",
             "ToolInputBytes": "toInt64OrNull(LogAttributes['tool_input_size_bytes'])",
             "ToolResultBytes": "toInt64OrNull(LogAttributes['tool_result_size_bytes'])",
@@ -390,8 +536,8 @@
             "Decision": "LogAttributes['decision']",
             "DecisionSource": "LogAttributes['source']",
             "ToolName": "if(LogAttributes['tool_name'] = 'mcp_tool' AND McpToolName != '', concat('mcp__', McpServerName, '__', McpToolName), LogAttributes['tool_name'])",
-            "McpServerName": "replaceRegexpAll(JSONExtractString(LogAttributes['tool_parameters'], 'mcp_server_name'), '[^a-zA-Z0-9_-]', '_')",
-            "McpToolName": "JSONExtractString(LogAttributes['tool_parameters'], 'mcp_tool_name')",
+            "McpServerName": "replaceRegexpAll(coalesce(nullif(LogAttributes['mcp_server.name'], ''), JSONExtractString(LogAttributes['tool_parameters'], 'mcp_server_name')), '[^a-zA-Z0-9_-]', '_')",
+            "McpToolName": "coalesce(nullif(LogAttributes['mcp_tool.name'], ''), JSONExtractString(LogAttributes['tool_parameters'], 'mcp_tool_name'))",
             "ToolUseId": "LogAttributes['tool_use_id']",
             "ToolParameters": "LogAttributes['tool_parameters']",
             "ToolSource": "LogAttributes['tool_source']",
@@ -782,12 +928,12 @@
           "with": {
             "MessageUuid": "LogAttributes['uuid']",
             "ParentUuid": "LogAttributes['parentUuid']",
-            "MessageRole": "JSONExtractString(LogAttributes['message'], 'role')",
+            "MessageRole": "coalesce(nullif(LogAttributes['role'], ''), JSONExtractString(LogAttributes['message'], 'role'))",
             "MessageContent": "JSONExtractRaw(LogAttributes['message'], 'content')",
-            "StopReason": "JSONExtractString(LogAttributes['message'], 'stop_reason')",
-            "MessageInputTokens": "JSONExtractInt(LogAttributes['message'], 'usage', 'input_tokens')",
-            "MessageOutputTokens": "JSONExtractInt(LogAttributes['message'], 'usage', 'output_tokens')",
-            "MessageCacheReadTokens": "JSONExtractInt(LogAttributes['message'], 'usage', 'cache_read_input_tokens')",
+            "StopReason": "coalesce(nullif(LogAttributes['stop_reason'], ''), JSONExtractString(LogAttributes['message'], 'stop_reason'))",
+            "MessageInputTokens": "coalesce(toInt64OrNull(LogAttributes['usage.input_tokens']), JSONExtractInt(LogAttributes['message'], 'usage', 'input_tokens'))",
+            "MessageOutputTokens": "coalesce(toInt64OrNull(LogAttributes['usage.output_tokens']), JSONExtractInt(LogAttributes['message'], 'usage', 'output_tokens'))",
+            "MessageCacheReadTokens": "coalesce(toInt64OrNull(LogAttributes['usage.cache_read_input_tokens']), JSONExtractInt(LogAttributes['message'], 'usage', 'cache_read_input_tokens'))",
             "Effort": "LogAttributes['effort']",
             "AttributionSkill": "LogAttributes['attributionSkill']",
             "AttributionMcpServer": "LogAttributes['attributionMcpServer']",

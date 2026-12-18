@@ -223,6 +223,19 @@ class ResourcesFileCheck {
         );
         continue;
       }
+      if ('unsupported' in resolution) {
+        if (entry.enabled) {
+          this.errors.push(
+            resourceIssue(
+              'resource_table',
+              name,
+              entryPointer(entry, 'table'),
+              resolution.unsupported.reason,
+            ),
+          );
+        }
+        continue;
+      }
       this.resolved.set(name, { entry, table: resolution.table });
     }
     for (const [name, resolved] of this.resolved) {

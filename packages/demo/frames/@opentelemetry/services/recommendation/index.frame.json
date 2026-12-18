@@ -38,6 +38,9 @@
           }
         }
       },
+      "@opentelemetry/views/profiles": {
+        "tables": ["profiles"]
+      },
       "@opentelemetry/views/runtime_jvm": {
         "tables": ["jvm", "jvm_histograms", "jvm_gauges"]
       },

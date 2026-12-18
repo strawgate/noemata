@@ -72,6 +72,8 @@ describe('redact_content', () => {
         'parentUuid',
         'session.id',
         'session_id',
+        'vcs.repository.name',
+        'vcs.repository.url.full',
         'cwd',
         'gitBranch',
         'model',
@@ -120,6 +122,7 @@ describe('redact_content', () => {
         'parentUuid',
         'session.id',
         'session_id',
+        'vcs.repository.name',
         'cwd',
         'gitBranch',
         'model',
@@ -226,9 +229,24 @@ describe('redact_content', () => {
       ]);
     });
 
+    it('lifts MCP names and hashes the tool input before the allowlist runs', () => {
+      const statements = redactedEventLogStatements('scope.name').map(text);
+      const keep = statements.findIndex((line) => line.startsWith('keep_keys('));
+      for (const key of ['mcp_server.name', 'mcp_tool.name', 'tool_input_hash']) {
+        const lift = statements.findIndex((line) =>
+          line.startsWith(`set(log.attributes["${key}"]`),
+        );
+        expect(lift, key).toBeGreaterThanOrEqual(0);
+        expect(lift, key).toBeLessThan(keep);
+      }
+      expect(keptKeys(statements[keep]!, ['tool_input_hash', 'tool_input'])).toEqual([
+        'tool_input_hash',
+      ]);
+    });
+
     it('scope-guards every statement so co-tenant telemetry is untouched', () => {
       for (const statement of redactedEventLogStatements('scope.name')) {
-        expect(text(statement)).toContain('where instrumentation_scope.name == "scope.name"');
+        expect(text(statement)).toContain('instrumentation_scope.name == "scope.name"');
       }
     });
 
@@ -328,6 +346,27 @@ describe('redact_content', () => {
   });
 
   describe('drift against the pack', () => {
+    it('keeps the event attributes that turn, cache-miss, and compaction costs read', () => {
+      const kept = keepStatement(redactedEventLogStatements('scope.name'));
+      const required = [
+        'agent_id',
+        'cache_creation_1h_tokens',
+        'cache_creation_5m_tokens',
+        'cache_creation_tokens',
+        'cache_miss_cause',
+        'cache_outcome',
+        'cache_read_tokens',
+        'cost_usd',
+        'duration_ms',
+        'event.sequence',
+        'prompt.id',
+        'query_source',
+        'trigger',
+      ];
+
+      expect(required.filter((key) => !kept.includes(`"${key}"`))).toEqual([]);
+    });
+
     it('classifies every attribute the pack reads as either kept or content', () => {
       const allowlisted = new Set<string>();
       for (const statements of [

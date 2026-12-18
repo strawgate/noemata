@@ -1,7 +1,7 @@
 {
   "name": "@noemata/gantry",
   "private": true,
-  "version": "0.0.6",
+  "version": "0.0.7",
   "description": "Stand up Noemata in production behind HTTP/2 against an existing ClickHouse and performance-test it with Lighthouse plus per-run ClickHouse cost.",
   "license": "Apache-2.0",
   "packageManager": "pnpm@10.27.0",

@@ -58,7 +58,7 @@ Expressions provide blocks with database results, state, and other values. Query
 ## Block categories
 
 - **[Layout & containers](layout-and-containers.md)** — arrange and group other blocks: stacks, grids, panels, tabs, drawers.
-- **[Visualization](visualization.md)** — draw your data: plots, stats, tables, arcs, treemaps, graphs.
+- **[Visualization](visualization.md)** — draw your data: plots, stats, tables, arcs, treemaps, graphs, flame graphs.
 - **[Inputs & controls](inputs-and-controls.md)** — let the reader steer: time ranges, search, filters, switches, buttons.
 - **[Content & media](content-and-media.md)** — text and static content: Markdown, code, icons, badges, banners, tooltips, links.
 - **[Composition & reuse](composition-and-reuse.md)** — embed frames and pull in reusable pieces and context.

@@ -31,6 +31,7 @@ function* triggerLinks(
 
 /** The blocks whose props hold the panel title `link`. */
 export const PANEL_LINK_BLOCKS: ReadonlySet<string> = new Set([
+  '@block/flamegraph',
   '@block/graph',
   '@block/kv',
   '@block/panel',

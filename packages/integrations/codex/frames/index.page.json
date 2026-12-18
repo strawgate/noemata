@@ -7,9 +7,9 @@
         "title": "Overview",
         "@block/use": "@frames/@codex/tabs/overview.templates.json#/block/body"
       },
-      "usage": {
-        "title": "Usage",
-        "@block/use": "@frames/@codex/tabs/usage.templates.json#/block/body"
+      "cost": {
+        "title": "Cost",
+        "@block/use": "@frames/@codex/tabs/cost.templates.json#/block/body"
       },
       "work": {
         "title": "Work",
@@ -33,7 +33,7 @@
         },
         {
           "@block/tabs": {
-            "children": ["overview", "usage", "work", "extensibility", "reliability"]
+            "children": ["overview", "cost", "work", "extensibility", "reliability"]
           }
         }
       ]

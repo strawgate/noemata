@@ -103,15 +103,43 @@
                       "select": {
                         "@expr/case": {
                           "lookup": {
-                            "from": { "@expr/get": "user_spend_by" },
+                            "from": {
+                              "@expr/get": "user_spend_by"
+                            },
                             "cases": {
                               "By request class": [
                                 "Cost",
-                                { "as": { "Key": "RequestClassLabel" } }
+                                {
+                                  "as": {
+                                    "Key": "RequestClassLabel"
+                                  }
+                                }
                               ],
-                              "By skill": ["Cost", { "as": { "Key": "SkillLabel" } }]
+                              "By skill": [
+                                "Cost",
+                                {
+                                  "as": {
+                                    "Key": "SkillLabel"
+                                  }
+                                }
+                              ],
+                              "By repository": [
+                                "Cost",
+                                {
+                                  "as": {
+                                    "Key": "RepositoryLabel"
+                                  }
+                                }
+                              ]
                             },
-                            "default": ["Cost", { "as": { "Key": "ModelLabel" } }]
+                            "default": [
+                              "Cost",
+                              {
+                                "as": {
+                                  "Key": "ModelLabel"
+                                }
+                              }
+                            ]
                           }
                         }
                       },
@@ -144,6 +172,9 @@
                           },
                           {
                             "value": "By skill"
+                          },
+                          {
+                            "value": "By repository"
                           }
                         ],
                         "selected": {
@@ -214,7 +245,7 @@
             },
             "from": {
               "@expr/query": {
-                "from": "events",
+                "from": "sessions",
                 "select": ["SessionId", "LastActive"],
                 "group_by": "SessionId",
                 "order_by": {
@@ -229,7 +260,7 @@
               "details": {
                 "from": {
                   "@expr/query": {
-                    "from": "transcripts",
+                    "from": "sessions",
                     "select": ["SessionId", "SessionLabel", "SessionWorkspace", "SessionBranch"],
                     "where": "SessionId IN (SELECT SessionId FROM visible)",
                     "group_by": "SessionId"
@@ -305,8 +336,10 @@
               }
             ],
             "title": "Sessions",
-            "description": "Led by the event stream, which carries a user on every row. Titles, workspace and branch join back from transcripts through the session id, scoped to this person like every other stream — sessions whose transcripts were ingested before the collector began stamping identity show no title.",
-            "link": { "route": "@claude_code/sessions" }
+            "description": "This person's sessions with a prompt, API request, or transcript record. Title, workspace, and branch come from transcripts that carry this person's email. A session without a title shows its ID.",
+            "link": {
+              "route": "@claude_code/sessions"
+            }
           }
         }
       },
@@ -346,7 +379,9 @@
               },
               "title": "Tools they dispatch",
               "description": "Tool spans made in this person's sessions. MCP calls keep their real `mcp__<server>__<tool>` name here, which is the only place they do.",
-              "link": { "route": "@claude_code/tools" }
+              "link": {
+                "route": "@claude_code/tools"
+              }
             }
           }
         }

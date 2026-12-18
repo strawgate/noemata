@@ -135,6 +135,24 @@ export const projectCollectSchemaConfigSchema = ts.exact<ProjectCollectSchemaCon
   ),
 );
 
+/** Optional signals that the project collects in addition to logs, traces, and metrics. */
+export interface ProjectCollectSignalsConfig {
+  /**
+   * Whether the project collects profiles in `otel_profiles`. For a `binary`
+   * collector, `true` adds a `profiles` pipeline to the generated config and
+   * requires version 0.156.0 or later. For an `external` collector, `true`
+   * states that it runs a profiles pipeline. Defaults to `false`.
+   */
+  profiles?: boolean;
+}
+
+export const projectCollectSignalsConfigSchema = ts.exact<ProjectCollectSignalsConfig>()(
+  ts.def(
+    'ProjectCollectSignalsConfig',
+    ts.object({ profiles: ts.boolean() }, { required: [], additionalProperties: false }),
+  ),
+);
+
 export interface ProjectCollectConfig {
   collector?: ProjectCollectorConfig;
   /**
@@ -150,6 +168,8 @@ export interface ProjectCollectConfig {
    * Defaults to `noemata` whether a collector is configured or not.
    */
   schema?: ProjectCollectSchemaConfig;
+  /** Selects the optional signals that the project collects. */
+  signals?: ProjectCollectSignalsConfig;
 }
 
 export const projectCollectConfigSchema = ts.exact<ProjectCollectConfig>()(
@@ -158,6 +178,7 @@ export const projectCollectConfigSchema = ts.exact<ProjectCollectConfig>()(
     ts.object({
       collector: projectCollectorConfigSchema,
       schema: projectCollectSchemaConfigSchema,
+      signals: projectCollectSignalsConfigSchema,
     }),
   ),
 );
@@ -170,6 +191,13 @@ export function resolveCollectSchema(
   collect: Pick<ProjectCollectConfig, 'schema'> | undefined,
 ): ProjectCollectSchemaConfig {
   return collect?.schema ?? { noemata: {} };
+}
+
+/** Returns whether `collect.signals.profiles` is `true`. */
+export function collectsProfiles(
+  collect: Pick<ProjectCollectConfig, 'signals'> | undefined,
+): boolean {
+  return collect?.signals?.profiles === true;
 }
 
 /** Returns the owner selected by `schema`. */

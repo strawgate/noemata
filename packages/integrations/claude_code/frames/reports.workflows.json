@@ -2,8 +2,9 @@
   "workflows": {
     "weekly_usage_report": {
       "title": "Weekly usage report",
-      "description": "Emits a weekly usage report per installation and workspace with sessions, cost, tool failures, hook seconds, approval seconds, and changed lines, every Monday at 07:00.",
-      "guide": "Runs every Monday at 07:00 UTC over the previous seven days and emits one `noemata.report` log record per user and workspace. The query lists every session ID with log or metric rows, then joins per-session totals: cost and changed lines from `metrics_sum`, tool failures from `events`, hook seconds from `hook_executions`, approval seconds from `approval_waits`, and the workspace from `transcripts`. The user column holds the installation ID (`user.id`) from events, or from metrics when the events lack one.\n\n**Reading the report.** A blank total means that no session in the group exported that signal, which is different from zero. The workspace reads `unknown` for sessions without transcripts, such as sessions on machines where no Noemata collector tails the session files. Cost is the recorded `claude_code.cost.usage`, which is a list-price estimate for subscription users. Approval seconds add up the approval waits of at least two seconds, the same cutoff `approval_friction` uses. A wait still includes time the user spent away from the prompt.",
+      "version": 2,
+      "description": "Emits one weekly report with the cost, what changed, the most expensive turns, cache misses, and approval waits, every Monday at 07:00.",
+      "guide": "Runs every Monday at 07:00 UTC over the previous seven days and emits one `noemata.report` log record for the deployment. The `report.cost_usd` attribute holds the cost. A week without cost emits no report.\n\n**Reading the report.** Each line covers one question:\n\n- **Cost** compares the week with the week before.\n- **Turns** gives the number of turns and their average cost.\n- **Largest changes** names the three models and the three users whose cost changed most.\n- **Most expensive turns** names the session and the reasons for the cost.\n- **Cache misses** gives the extra cost of context that was sent again.\n- **Approval waits** adds the waits of at least two seconds. A wait includes time the user spent away from the prompt.\n\n**Limits.** Cost is an estimate from list prices. Approval waits need the traces exporter.",
       "enabled": true,
       "schedule": {
         "every": {
@@ -11,26 +12,198 @@
             "on": "monday",
             "at": "07:00"
           }
-        }
+        },
+        "window": "7d"
       },
       "execute": {
         "steps": [
           {
             "@expr/query": {
-              "sql": "SELECT coalesce(nullif(events.User, ''), nullif(metrics.MetricUser, ''), 'unknown') AS User, coalesce(nullif(transcripts.WorkspaceName, ''), 'unknown') AS WorkspaceName, count() AS SessionCount, sum(metrics.SessionCost) AS CostUSD, sum(events.FailureCount) AS ToolFailureCount, sum(hooks.HookSeconds) AS HookSeconds, sum(approvals.ApprovalSeconds) AS ApprovalSeconds, sum(metrics.Lines) AS Lines FROM (SELECT SessionId AS Session FROM logs WHERE SessionId != '' GROUP BY SessionId UNION DISTINCT SELECT SessionId AS Session FROM metrics_sum WHERE SessionId != '' GROUP BY SessionId) AS sessions LEFT JOIN (SELECT SessionId AS Session, anyIf(InstallationId, InstallationId != '') AS User, EventToolFailureCount AS FailureCount FROM events GROUP BY SessionId) AS events USING (Session) LEFT JOIN (SELECT SessionId AS Session, SessionWorkspace AS WorkspaceName FROM transcripts GROUP BY SessionId) AS transcripts USING (Session) LEFT JOIN (SELECT SessionId AS Session, anyIf(InstallationId, InstallationId != '') AS MetricUser, CostOrNull AS SessionCost, sumOrNullIf(Value, MetricName = 'claude_code.lines_of_code.count') AS Lines FROM metrics_sum WHERE MetricName IN ('claude_code.cost.usage', 'claude_code.lines_of_code.count') GROUP BY SessionId) AS metrics USING (Session) LEFT JOIN (SELECT SessionId AS Session, sumOrNull(HookDurationMs) / 1000 AS HookSeconds FROM hook_executions GROUP BY SessionId) AS hooks USING (Session) LEFT JOIN (SELECT SessionId AS Session, BlockedSeconds AS ApprovalSeconds FROM approval_waits WHERE DurationMs >= 2000 GROUP BY SessionId) AS approvals USING (Session) GROUP BY User, WorkspaceName",
-              "timerange": {
-                "transform": {
-                  "window": {
-                    "value": 7,
-                    "unit": "days"
-                  }
+              "from": {
+                "query": {
+                  "union_all": [
+                    {
+                      "query": {
+                        "from": {
+                          "query": {
+                            "from": "cost_usage",
+                            "timerange": {
+                              "transform": {
+                                "window": {
+                                  "value": 14,
+                                  "unit": "days"
+                                }
+                              }
+                            },
+                            "select": [
+                              {
+                                "as": {
+                                  "Name": "coalesce(nullif(Model, ''), 'unknown')",
+                                  "Now": "coalesce(sumIf(Value, TimeUnix >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY), 0)",
+                                  "Before": "coalesce(sumIf(Value, NOT (TimeUnix >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY)), 0)"
+                                }
+                              }
+                            ],
+                            "group_by": "Name"
+                          }
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "1",
+                              "Line": "concat('Cost: $', toDecimalString(sum(Now), 2), if(sum(Before) > 0, concat(', ', toString(round(abs(sum(Now) / sum(Before) - 1) * 100)), if(sum(Now) >= sum(Before), '% more', '% less'), ' than the week before ($', toDecimalString(sum(Before), 2), ').'), '.'))",
+                              "LineCostUsd": "CAST(sum(Now), 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": {
+                          "query": {
+                            "from": "cost_usage",
+                            "timerange": {
+                              "transform": {
+                                "window": {
+                                  "value": 14,
+                                  "unit": "days"
+                                }
+                              }
+                            },
+                            "select": [
+                              {
+                                "as": {
+                                  "Name": "coalesce(nullif(Model, ''), 'unknown')",
+                                  "Now": "coalesce(sumIf(Value, TimeUnix >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY), 0)",
+                                  "Before": "coalesce(sumIf(Value, NOT (TimeUnix >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY)), 0)"
+                                }
+                              }
+                            ],
+                            "group_by": "Name"
+                          }
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "3",
+                              "Line": "if(notEmpty(groupArray(Name)), concat('Largest changes by model: ', arrayStringConcat(arrayMap(item -> concat(item.1, if(item.2 >= item.3, ' +$', ' -$'), toDecimalString(abs(item.2 - item.3), 2)), arraySlice(arrayReverseSort(item -> abs(item.2 - item.3), groupArray((Name, Now, Before))), 1, 3)), ', '), '.'), '')",
+                              "LineCostUsd": "CAST(NULL, 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": {
+                          "query": {
+                            "from": "cost_usage",
+                            "timerange": {
+                              "transform": {
+                                "window": {
+                                  "value": 14,
+                                  "unit": "days"
+                                }
+                              }
+                            },
+                            "select": [
+                              {
+                                "as": {
+                                  "Name": "coalesce(nullif(UserEmail, ''), 'unknown')",
+                                  "Now": "coalesce(sumIf(Value, TimeUnix >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY), 0)",
+                                  "Before": "coalesce(sumIf(Value, NOT (TimeUnix >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY)), 0)"
+                                }
+                              }
+                            ],
+                            "group_by": "Name"
+                          }
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "4",
+                              "Line": "if(notEmpty(groupArray(Name)), concat('Largest changes by user: ', arrayStringConcat(arrayMap(item -> concat(item.1, if(item.2 >= item.3, ' +$', ' -$'), toDecimalString(abs(item.2 - item.3), 2)), arraySlice(arrayReverseSort(item -> abs(item.2 - item.3), groupArray((Name, Now, Before))), 1, 3)), ', '), '.'), '')",
+                              "LineCostUsd": "CAST(NULL, 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": {
+                          "@expr/use": "@frames/@claude_code/claude_code.templates.json#/expr/explained_turns"
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "2",
+                              "Line": "if(count() = 0, '', concat('Turns: ', toString(count()), ', ', concat('$', toDecimalString(avg(TurnCost), 2)), ' each.'))",
+                              "LineCostUsd": "CAST(NULL, 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": {
+                          "@expr/use": "@frames/@claude_code/claude_code.templates.json#/expr/explained_turns"
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "5",
+                              "Line": "if(count() = 0, '', concat('Most expensive turns: ', arrayStringConcat(arrayMap(turn -> concat(concat('$', toDecimalString(turn.1, 2)), ' in session ', turn.2, if(turn.3 = '', '', concat(' (', turn.3, ')'))), arraySlice(arrayReverseSort(turn -> turn.1, groupArray((TurnCost, SessionId, TurnReasons))), 1, 3)), '; '), '.'))",
+                              "LineCostUsd": "CAST(NULL, 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": {
+                          "@expr/use": "@frames/@claude_code/claude_code.templates.json#/expr/cache_misses"
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "6",
+                              "Line": "if(count() = 0, '', concat('Cache misses: ', toString(count()), ' with ', concat('$', toDecimalString(sum(RebuildCost), 2)), ' of extra cost.'))",
+                              "LineCostUsd": "CAST(NULL, 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": "approval_waits",
+                        "where": "DurationMs >= 2000",
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "7",
+                              "Line": "if(sum(DurationMs) >= 60000, concat('Approval waits: ', toString(round(sum(DurationMs) / 60000)), ' minutes in waits of at least 2 seconds.'), '')",
+                              "LineCostUsd": "CAST(NULL, 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
                 }
               },
-              "settings": {
-                "clickhouse": {
-                  "join_use_nulls": 1
+              "select": [
+                {
+                  "as": {
+                    "ReportText": "arrayStringConcat(arrayMap(line -> line.2, arraySort(groupArrayIf((Position, Line), Line != ''))), '\\n')",
+                    "ReportCostUsd": "max(LineCostUsd)"
+                  }
                 }
-              }
+              ]
             }
           },
           {
@@ -38,12 +211,16 @@
               "log": {
                 "event_name": "noemata.report",
                 "severity": "info",
+                "where": "ReportCostUsd > 0",
                 "body": {
-                  "handlebars": "Weekly Claude Code usage for {{User}} / {{WorkspaceName}}: {{SessionCount}} sessions, {{CostUSD}} USD, {{ToolFailureCount}} tool failures, {{HookSeconds}} hook seconds, {{ApprovalSeconds}} approval seconds, {{Lines}} changed lines. Missing exports remain unknown; costs are recorded usage, not invoiced totals."
+                  "sql": "concat('Weekly Claude Code report\\n', ReportText)"
                 },
                 "attributes": {
                   "report.kind": {
                     "literal": "weekly_usage_report"
+                  },
+                  "report.cost_usd": {
+                    "sql": "toString(round(ReportCostUsd, 2))"
                   }
                 }
               }

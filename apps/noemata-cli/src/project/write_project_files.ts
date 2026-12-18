@@ -29,12 +29,11 @@ export async function writeProjectFiles(project: Project): Promise<void> {
   // collector config was (or was not) written.
   const { enabled } = await resolveProjectIntegrations(project);
   await writeProjectSettingsFile(project, enabled);
-  const claudeCode = enabled.find((integration) => integration.id === 'claude_code');
-  const unenforceable = claudeCode
-    ? redactionUnenforceableWarning(project.config, claudeCode)
-    : null;
-  if (unenforceable) {
-    clack.log.warn(unenforceable);
+  for (const integration of enabled) {
+    const unenforceable = redactionUnenforceableWarning(project.config, integration);
+    if (unenforceable) {
+      clack.log.warn(unenforceable);
+    }
   }
 
   const stamped = await stampAuthoredSchemas(paths);

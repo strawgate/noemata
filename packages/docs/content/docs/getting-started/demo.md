@@ -84,10 +84,10 @@ Run these commands in the demo project, or pass `--project <path>`. `stop` pause
 
 ## What runs where
 
-| In the cluster                                                                                                | On your machine                                                                              |
-| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| ClickHouse (namespace `otel-demo`), with a 20 GiB volume and a 2 GiB memory request                           | The Noemata server and UI, from the demo project                                             |
-| The central collector, node agent, and cluster collector                                                      | A managed OpenTelemetry collector that sends your machine's telemetry to the same ClickHouse |
-| The OpenTelemetry demo shop (namespace `otel-demo-v3`) and its collector, which writes to ClickHouse directly | The demo frames: the `otel-demo` hub and the shop's service pages                            |
+| In the cluster                                                                                                                                         | On your machine                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| ClickHouse (namespace `otel-demo`), with a 20 GiB volume and a 2 GiB memory request                                                                    | The Noemata server and UI, from the demo project                                             |
+| The central collector, node agent, cluster collector, and an eBPF profiler that records the CPU profiles of the cluster's processes in `otel_profiles` | A managed OpenTelemetry collector that sends your machine's telemetry to the same ClickHouse |
+| The OpenTelemetry demo shop (namespace `otel-demo-v3`) and its collector, which writes to ClickHouse directly                                          | The demo frames: the `otel-demo` hub and the shop's service pages                            |
 
 The manifests, the shop values and the frames are the `@noemata/demo` package that ships with the CLI; the hosted demo deploys the same package.

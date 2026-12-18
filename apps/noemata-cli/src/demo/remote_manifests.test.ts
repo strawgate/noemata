@@ -23,12 +23,13 @@ type PodSpec = { containers: Container[]; initContainers?: Container[] };
 
 const pkg = demoPackagePaths();
 
-/** The base ClickHouse and collector objects in the namespace the platform overlay sets. */
+/** The base ClickHouse, collector and profiler objects in the namespace the platform overlay sets. */
 async function platform(): Promise<string> {
-  const objects = [
-    ...(await readManifest('base/clickhouse.yaml')),
-    ...(await readManifest('base/collector.yaml')),
-  ];
+  const objects = (
+    await Promise.all(
+      ['base/clickhouse.yaml', 'base/collector.yaml', 'base/profiler.yaml'].map(readManifest),
+    )
+  ).flat();
   return objects
     .map((object) =>
       stringify({ ...object, metadata: { ...object.metadata, namespace: 'otel-demo' } }),
@@ -67,6 +68,15 @@ describe('remotePlatformManifest', async () => {
     });
   });
 
+  it('keeps the profiler, which sends profiles to the central collector', async () => {
+    const profiler = (await readManifest('base/profiler.yaml'))
+      .filter(({ kind }) => kind === 'DaemonSet' || kind === 'ConfigMap')
+      .map((object) => ({ ...object, metadata: { ...object.metadata, namespace: 'otel-demo' } }));
+    expect(profiler.map(({ kind, metadata }) => find(objects, kind, metadata.name))).toEqual(
+      profiler,
+    );
+  });
+
   it('points the collector at the remote ClickHouse and drops its in-cluster scrape', () => {
     const config = collectorConfig(
       find(objects, 'ConfigMap', 'otel-collector-config'),
@@ -80,7 +90,12 @@ describe('remotePlatformManifest', async () => {
     });
     expect(Object.keys(config.receivers)).not.toContain('prometheus/clickhouse');
     expect(Object.keys(config.processors)).not.toContain('resource/clickhouse');
-    expect(Object.keys(config.service.pipelines).sort()).toEqual(['logs', 'metrics', 'traces']);
+    expect(Object.keys(config.service.pipelines).sort()).toEqual([
+      'logs',
+      'metrics',
+      'profiles',
+      'traces',
+    ]);
 
     const pod = podSpec(find(objects, 'Deployment', 'otel-collector'));
     expect(pod.initContainers).toBeUndefined();

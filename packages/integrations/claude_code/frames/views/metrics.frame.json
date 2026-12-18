@@ -10,6 +10,18 @@
           "UserEmail": "Attributes['user.email']",
           "UserAccountId": "Attributes['user.account_id']",
           "OrganizationId": "Attributes['organization.id']",
+          "Repository": {
+            "value": {
+              "expression": "if(Attributes['vcs.repository.name'] = '' OR Attributes['vcs.owner.name'] = '', Attributes['vcs.repository.name'], concat(Attributes['vcs.owner.name'], '/', Attributes['vcs.repository.name']))",
+              "title": "Repository"
+            }
+          },
+          "RepositoryLabel": {
+            "value": {
+              "expression": "coalesce(nullif(Repository, ''), 'unknown')",
+              "title": "Repository"
+            }
+          },
           "Model": "Attributes['model']",
           "ModelFamily": {
             "value": {

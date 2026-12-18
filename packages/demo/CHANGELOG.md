@@ -1,5 +1,18 @@
 # @noemata/demo
 
+## 0.4.0
+
+### Minor Changes
+
+- b5878f8: The GKE overlay runs the OpenTelemetry eBPF profiler as the `otel-profiler` DaemonSet on every node. It associates process profiles with Kubernetes pods through `container.id` and sets `service.name` from the process context or, when absent, from the workload or executable name.
+
+  The central collector writes profiles to `otel_profiles`. The collector's init container and `noemata demo start` wait for that table, so the demo requires a Noemata release whose `@opentelemetry` pack declares it. The demo's contrib and Kubernetes collectors, including the shop collector, move from 0.160.0 to 0.166.0. In 0.166.0, `kubelet_stats` computes CPU usage from the change in CPU time between scrapes and omits CPU usage on the first scrape after startup.
+
+### Patch Changes
+
+- 1d5efa1: `noemata demo start` runs the eBPF profiler on the local k3d cluster, so CPU profiles of the cluster's processes reach `otel_profiles` as they do in the hosted demo. The local overlay mounts tracefs on the k3d node and enables PID namespace translation; clusters created by earlier releases need no change.
+- cbb7d01: The demo service pages for ad, checkout, currency, fraud-detection, payment, product-catalog, recommendation, and shipping now include the Profile tab.
+
 ## 0.3.2
 
 ### Patch Changes

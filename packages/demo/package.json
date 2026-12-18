@@ -1,6 +1,6 @@
 {
   "name": "@noemata/demo",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "The Noemata demo: Kubernetes manifests, the OpenTelemetry demo shop values, and the authored shop frames",
   "author": "Dario Gieselaar",
   "license": "Apache-2.0",

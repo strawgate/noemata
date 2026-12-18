@@ -20,7 +20,9 @@
       "@claude_code/views/logs": {
         "tables": [
           "events",
+          "sessions",
           "transcripts",
+          "request_events",
           "llm_requests",
           "tool_executions",
           "subagent_runs",

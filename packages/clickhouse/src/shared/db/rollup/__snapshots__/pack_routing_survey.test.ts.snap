@@ -3,17 +3,9 @@
 exports[`routes the shipped detectors to the shipped rollups by name 1`] = `
 {
   "@claude_code": {
-    "detectors.workflows.json#api_error_burst": {
-      "aligned": "rollup_filter event_entrypoints_1m_c596e0: the level filters by EventName IN ('api_error', 'api_retries_exhausted'): @frames/@claude_code/views/logs/acceleration.resources.json#event_entrypoints stores no dimension EventName",
-      "unaligned": "rollup_filter event_entrypoints_1m_c596e0: the level filters by EventName IN ('api_error', 'api_retries_exhausted'): @frames/@claude_code/views/logs/acceleration.resources.json#event_entrypoints stores no dimension EventName",
-    },
-    "detectors.workflows.json#approval_friction": {
-      "aligned": "read approval_waits_1h_7021fa edges none",
-      "unaligned": "read approval_waits_15m_7021fa edges both",
-    },
-    "detectors.workflows.json#cache_write_share_change": {
-      "aligned": "read usage_1h_cc62ce edges none",
-      "unaligned": "read usage_1h_cc62ce edges none",
+    "detectors.workflows.json#cache_miss_cost": {
+      "aligned": "no rollup",
+      "unaligned": "no rollup",
     },
     "detectors.workflows.json#claude_code_outdated": {
       "aligned": "no rollup",
@@ -27,17 +19,9 @@ exports[`routes the shipped detectors to the shipped rollups by name 1`] = `
       "aligned": "read session_llm_requests_1h_c596e0 edges none",
       "unaligned": "read session_llm_requests_15m_c596e0 edges both",
     },
-    "detectors.workflows.json#edit_accept_rate_change": {
-      "aligned": "read usage_1h_cc62ce edges none",
-      "unaligned": "read usage_1h_cc62ce edges none",
-    },
-    "detectors.workflows.json#fleet_activity_change": {
-      "aligned": "read event_entrypoints_1h_c596e0 edges none",
-      "unaligned": "read event_entrypoints_1h_c596e0 edges none",
-    },
-    "detectors.workflows.json#hook_blocking_errors": {
-      "aligned": "read hook_executions_1h_c596e0 edges none",
-      "unaligned": "read hook_executions_15m_c596e0 edges both",
+    "detectors.workflows.json#context_overhead": {
+      "aligned": "no rollup",
+      "unaligned": "no rollup",
     },
     "detectors.workflows.json#hook_failures": {
       "aligned": "read hook_executions_1h_c596e0 edges none",
@@ -51,13 +35,9 @@ exports[`routes the shipped detectors to the shipped rollups by name 1`] = `
       "aligned": "read tool_decisions_1h_c596e0 edges none",
       "unaligned": "read tool_decisions_15m_c596e0 edges both",
     },
-    "detectors.workflows.json#internal_errors": {
-      "aligned": "read lifecycle_events_1h_c596e0 edges none",
-      "unaligned": "read lifecycle_events_15m_c596e0 edges both",
-    },
     "detectors.workflows.json#llm_failure_rate": {
-      "aligned": "read llm_request_spans_1h_7021fa edges none",
-      "unaligned": "read llm_request_spans_15m_7021fa edges both",
+      "aligned": "no rollup",
+      "unaligned": "no rollup",
     },
     "detectors.workflows.json#mcp_connection_failing": {
       "aligned": "read mcp_connections_1h_c596e0 edges none",
@@ -71,15 +51,11 @@ exports[`routes the shipped detectors to the shipped rollups by name 1`] = `
       "aligned": "no rollup",
       "unaligned": "no rollup",
     },
-    "detectors.workflows.json#new_agent": {
-      "aligned": "kind appears",
-      "unaligned": "kind appears",
-    },
     "detectors.workflows.json#new_app_version": {
       "aligned": "kind appears",
       "unaligned": "kind appears",
     },
-    "detectors.workflows.json#new_hook": {
+    "detectors.workflows.json#new_extension": {
       "aligned": "kind appears",
       "unaligned": "kind appears",
     },
@@ -91,41 +67,17 @@ exports[`routes the shipped detectors to the shipped rollups by name 1`] = `
       "aligned": "kind appears",
       "unaligned": "kind appears",
     },
-    "detectors.workflows.json#new_plugin": {
-      "aligned": "kind appears",
-      "unaligned": "kind appears",
-    },
-    "detectors.workflows.json#new_skill": {
-      "aligned": "kind appears",
-      "unaligned": "kind appears",
-    },
-    "detectors.workflows.json#new_tool": {
-      "aligned": "kind appears",
-      "unaligned": "kind appears",
-    },
     "detectors.workflows.json#new_user": {
       "aligned": "kind appears",
       "unaligned": "kind appears",
-    },
-    "detectors.workflows.json#output_rate_change": {
-      "aligned": "read llm_requests_1h_c596e0 edges none",
-      "unaligned": "read llm_requests_1h_c596e0 edges none",
     },
     "detectors.workflows.json#permission_mode_bypass": {
       "aligned": "kind appears",
       "unaligned": "kind appears",
     },
     "detectors.workflows.json#rate_limited": {
-      "aligned": "measure api_errors_1m_c596e0: @frames/@claude_code/views/logs/acceleration.resources.json#api_errors stores no state that \`count()\` reads",
-      "unaligned": "measure api_errors_1m_c596e0: @frames/@claude_code/views/logs/acceleration.resources.json#api_errors stores no state that \`count()\` reads",
-    },
-    "detectors.workflows.json#retention_sweep_errors": {
-      "aligned": "read retention_sweeps_1h_c596e0 edges none",
-      "unaligned": "read retention_sweeps_15m_c596e0 edges both",
-    },
-    "detectors.workflows.json#retry_rate_change": {
-      "aligned": "read llm_request_spans_1h_7021fa edges none",
-      "unaligned": "read llm_request_spans_1h_7021fa edges none",
+      "aligned": "dimension api_errors_1m_c596e0: @frames/@claude_code/views/logs/acceleration.resources.json#api_errors stores no dimension InstallationId",
+      "unaligned": "dimension api_errors_1m_c596e0: @frames/@claude_code/views/logs/acceleration.resources.json#api_errors stores no dimension InstallationId",
     },
     "detectors.workflows.json#runaway_loop": {
       "aligned": "ungrouped session_tool_executions_1m_c596e0: the level reads rows without grouping or aggregating them",
@@ -135,13 +87,9 @@ exports[`routes the shipped detectors to the shipped rollups by name 1`] = `
       "aligned": "no rollup",
       "unaligned": "no rollup",
     },
-    "detectors.workflows.json#spend_30d_over_budget": {
+    "detectors.workflows.json#spend_over_budget": {
       "aligned": "no rollup",
       "unaligned": "no rollup",
-    },
-    "detectors.workflows.json#system_prompt_bloat": {
-      "aligned": "read llm_request_installations_1h_7021fa edges none",
-      "unaligned": "read llm_request_installations_15m_7021fa edges both",
     },
     "detectors.workflows.json#telemetry_coverage": {
       "aligned": "no rollup",
@@ -151,27 +99,7 @@ exports[`routes the shipped detectors to the shipped rollups by name 1`] = `
       "aligned": "read tool_executions_1h_c596e0 edges none",
       "unaligned": "read tool_executions_15m_c596e0 edges both",
     },
-    "detectors.workflows.json#tool_roster_bloat": {
-      "aligned": "read llm_request_installations_1h_7021fa edges none",
-      "unaligned": "read llm_request_installations_15m_7021fa edges both",
-    },
-    "detectors.workflows.json#tool_schema_bloat": {
-      "aligned": "no rollup",
-      "unaligned": "no rollup",
-    },
-    "detectors.workflows.json#ttft_change": {
-      "aligned": "read llm_request_spans_15m_7021fa edges none",
-      "unaligned": "read llm_request_spans_15m_7021fa edges none",
-    },
-    "detectors.workflows.json#ttft_regression": {
-      "aligned": "read llm_request_spans_1h_7021fa edges none",
-      "unaligned": "read llm_request_spans_15m_7021fa edges both",
-    },
     "detectors.workflows.json#user_cost_outlier": {
-      "aligned": "no rollup",
-      "unaligned": "no rollup",
-    },
-    "detectors.workflows.json#version_include_flags_off": {
       "aligned": "no rollup",
       "unaligned": "no rollup",
     },
@@ -387,10 +315,6 @@ exports[`routes the shipped detectors to the shipped rollups by name 1`] = `
     },
   },
   "@codex": {
-    "detectors.workflows.json#approval_policy_never": {
-      "aligned": "kind appears",
-      "unaligned": "kind appears",
-    },
     "detectors.workflows.json#codex_outdated": {
       "aligned": "no rollup",
       "unaligned": "no rollup",
@@ -439,13 +363,13 @@ exports[`routes the shipped detectors to the shipped rollups by name 1`] = `
       "aligned": "read token_pressure_1h_7978ce edges none",
       "unaligned": "read token_pressure_15m_7978ce edges both",
     },
+    "detectors.workflows.json#relaxed_permissions": {
+      "aligned": "kind appears",
+      "unaligned": "kind appears",
+    },
     "detectors.workflows.json#sandbox_escalations": {
       "aligned": "read sandbox_escalations_1h_7978ce edges none",
       "unaligned": "read sandbox_escalations_15m_7978ce edges both",
-    },
-    "detectors.workflows.json#sandbox_relaxed": {
-      "aligned": "kind appears",
-      "unaligned": "kind appears",
     },
     "detectors.workflows.json#startup_failures": {
       "aligned": "read startup_failures_1h_7978ce edges none",
@@ -454,14 +378,6 @@ exports[`routes the shipped detectors to the shipped rollups by name 1`] = `
     "detectors.workflows.json#thread_cost_outlier": {
       "aligned": "no rollup",
       "unaligned": "no rollup",
-    },
-    "detectors.workflows.json#ttft_change": {
-      "aligned": "no rollup",
-      "unaligned": "no rollup",
-    },
-    "detectors.workflows.json#turn_abort_rate": {
-      "aligned": "read turn_outcomes_1h_7978ce edges none",
-      "unaligned": "read turn_outcomes_15m_7978ce edges both",
     },
     "detectors.workflows.json#unpriced_model": {
       "aligned": "no rollup",

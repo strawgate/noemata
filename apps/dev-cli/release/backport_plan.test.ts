@@ -35,6 +35,7 @@ function into(
 function numbers(plan: ReturnType<typeof planBackports>) {
   return {
     undecided: plan.undecided.map(({ number }) => number),
+    unpaired: plan.unpaired.map(({ number }) => number),
     pending: plan.pending.map(({ number }) => number),
     inFlight: plan.inFlight.map(({ number }) => number),
     open: plan.open?.number,
@@ -64,6 +65,7 @@ describe('planBackports', () => {
   it('sorts merged pull requests by label and by the backport that carries them', () => {
     const plan = planBackports({
       merged: pullRequests,
+      labelOf: () => 'patch',
       into: [
         into(20, 'MERGED', [10]),
         into(21, 'CLOSED', [14]),
@@ -73,6 +75,7 @@ describe('planBackports', () => {
     });
     expect(numbers(plan)).toEqual({
       undecided: [12, 13],
+      unpaired: [],
       pending: [14, 16],
       inFlight: [15],
       open: 22,
@@ -87,11 +90,35 @@ describe('planBackports', () => {
   it('reports no problem once every patch pull request is backported', () => {
     const plan = planBackports({
       merged: [merged(10, 'patch'), merged(11, 'next-minor')],
+      labelOf: () => 'patch',
       into: [into(20, 'MERGED', [10])],
     });
     expect({ plan: numbers(plan), problems: backportProblems('release/0.2', plan) }).toEqual({
-      plan: { undecided: [], pending: [], inFlight: [], open: undefined },
+      plan: { undecided: [], unpaired: [], pending: [], inFlight: [], open: undefined },
       problems: [],
+    });
+  });
+
+  it('selects pull requests for an earlier release branch by the label that applies to each', () => {
+    // #10 and #11 merged before the latest release branch was cut, #12 to #15 after.
+    const plan = planBackports({
+      merged: [
+        merged(10, 'patch'),
+        merged(11, 'next-minor'),
+        merged(12, 'patch'),
+        merged(13, 'patch', 'patch-0.2'),
+        merged(14, 'next-minor', 'patch-0.2'),
+        merged(15, 'next-minor'),
+      ],
+      labelOf: ({ number }) => (number <= 11 ? 'patch' : 'patch-0.2'),
+      into: [],
+    });
+    expect({ plan: numbers(plan), problems: backportProblems('release/0.2', plan) }).toEqual({
+      plan: { undecided: [], unpaired: [14], pending: [10, 13], inFlight: [], open: undefined },
+      problems: [
+        '#14 carry a `patch-<major>.<minor>` label without `patch`. A fix for an earlier minor release also ships in the latest one.',
+        '#10, #13 are not on `release/0.2`. Run `pnpm release:backport`.',
+      ],
     });
   });
 });

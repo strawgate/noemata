@@ -39,6 +39,9 @@
             "disable_auto_scope": true
           }
         }
+      },
+      "@opentelemetry/views/profiles": {
+        "tables": ["profiles"]
       }
     },
     "tables": {

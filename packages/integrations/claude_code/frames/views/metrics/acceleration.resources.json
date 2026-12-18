@@ -183,6 +183,7 @@
           "McpServerName",
           "Entrypoint",
           "UserEmail",
+          "Repository",
           "Surface",
           {
             "as": {

@@ -58,16 +58,16 @@
                               },
                               {
                                 "title": "Turns",
-                                "value": "ThreadTurnCount"
+                                "value": "TranscriptTurnCount"
                               },
                               {
                                 "title": "Messages",
-                                "value": "ThreadMessageCount"
+                                "value": "TranscriptMessageCount"
                               },
                               {
                                 "title": "Tokens",
                                 "value": {
-                                  "@expr/get": "thread_usage.ThreadTotalTokens"
+                                  "@expr/get": "thread_basics.ThreadTokens"
                                 },
                                 "format": {
                                   "number": {
@@ -132,6 +132,27 @@
               }
             },
             {
+              "@block/case": {
+                "lookup": {
+                  "from": {
+                    "@expr/get": "thread_basics.ConversationState"
+                  },
+                  "cases": {
+                    "not_collected": {
+                      "@block/text": {
+                        "text": "This thread has no transcript in the window. Conversation, Activity, Cost, and Configuration need one. Its responses and estimated cost are in the Codex Cost section.",
+                        "size": "sm",
+                        "color": "muted"
+                      }
+                    }
+                  },
+                  "default": {
+                    "@block/fragment": null
+                  }
+                }
+              }
+            },
+            {
               "@block/tabs": {
                 "tabs": {
                   "selected": {
@@ -152,9 +173,9 @@
                       "title": "Activity",
                       "@block/use": "@frames/@codex/threads/thread.templates.json#/block/activity"
                     },
-                    "usage": {
-                      "title": "Usage",
-                      "@block/use": "@frames/@codex/threads/thread.templates.json#/block/usage"
+                    "cost": {
+                      "title": "Cost",
+                      "@block/use": "@frames/@codex/threads/thread.templates.json#/block/cost"
                     },
                     "configuration": {
                       "title": "Configuration",

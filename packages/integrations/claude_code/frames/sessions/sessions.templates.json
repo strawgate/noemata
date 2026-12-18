@@ -20,7 +20,7 @@
                 "id": "sessions_over_time",
                 "from": {
                   "@expr/timeseries_query": {
-                    "from": "transcripts",
+                    "from": "sessions",
                     "where": "Entrypoint != ''",
                     "select": {
                       "@expr/case": {
@@ -28,15 +28,12 @@
                           "from": { "@expr/get": "sessions_by" },
                           "cases": {
                             "By workspace": [
-                              "TranscriptSessionCount",
+                              "SessionCount",
                               { "as": { "Key": "coalesce(nullif(Workspace, ''), 'unknown')" } }
                             ],
-                            "None": [
-                              "TranscriptSessionCount",
-                              { "as": { "Key": "'all sessions'" } }
-                            ]
+                            "None": ["SessionCount", { "as": { "Key": "'all sessions'" } }]
                           },
-                          "default": ["TranscriptSessionCount", { "as": { "Key": "Entrypoint" } }]
+                          "default": ["SessionCount", { "as": { "Key": "Entrypoint" } }]
                         }
                       }
                     },
@@ -51,7 +48,7 @@
                     }
                   }
                 },
-                "y": "TranscriptSessionCount",
+                "y": "SessionCount",
                 "color": "Key",
                 "scales": {
                   "y": {
@@ -59,7 +56,7 @@
                   }
                 },
                 "title": "Active sessions",
-                "description": "Distinct sessions with transcript messages per bucket, stacked by the selected breakdown.",
+                "description": "Distinct sessions with a prompt, API request, or transcript record per bucket, stacked by the selected breakdown. Only transcripts record the workspace.",
                 "aside": {
                   "@block/option": {
                     "single": {

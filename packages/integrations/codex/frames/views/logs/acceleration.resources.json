@@ -497,9 +497,15 @@
     "thread_activity": {
       "enabled": false,
       "rollup": {
-        "from": "transcripts",
+        "from": "threads",
         "dimensions": ["SessionId"],
-        "measures": ["LastActive", "ThreadTurnCount", "ThreadMessageCount", "OpenSeconds"],
+        "measures": [
+          "HasTranscript",
+          "LastActive",
+          "OpenSeconds",
+          "TranscriptTurnCount",
+          "TranscriptMessageCount"
+        ],
         "variants": {
           "1m": {
             "grain": "1m",
@@ -523,7 +529,7 @@
     "thread_counts": {
       "enabled": false,
       "rollup": {
-        "from": "transcripts",
+        "from": "threads",
         "dimensions": ["Surface"],
         "measures": ["ActiveThreadCount", "ThreadTurnCount"],
         "variants": {

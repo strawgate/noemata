@@ -2,67 +2,56 @@ import { describe, expect, test } from 'vitest';
 import { testInterning } from '@noemata/sql/testing/test_interning.ts';
 import { hashBytes128 } from '@noemata/std/murmur_hash3.ts';
 import { NodeRead } from '../node_read.ts';
-import { q, type QueryExpressionNode } from '../query_node.ts';
+import { q, type QueryCSENode, type QueryExpressionNode } from '../query_node.ts';
 import { countingBuilds } from '../testing/counting_builds.ts';
 import { expandInvocations } from '../testing/expand_invocations.ts';
 import { ConflictingCommonExpressionError } from './compile_errors.ts';
 import { withEntry } from './view_spec.ts';
-import {
-  scalarWithEntries,
-  structuralKey,
-  structuralOrder,
-  type ScalarEntry,
-} from './with_entries.ts';
+import { scalarWithEntries, structuralKey, structuralOrder } from './with_entries.ts';
 
 /** The candidate `name` of `body` with its entry. */
-function scalar(name: string, body: QueryExpressionNode): ScalarEntry {
-  return { name, body, entry: withEntry(q.cached, name, body) };
+function scalar(name: string, body: QueryExpressionNode): QueryCSENode {
+  return withEntry(q.cached, name, body);
 }
 
 describe('scalarWithEntries', () => {
-  const entries: ScalarEntry[] = [
+  const entries: QueryCSENode[] = [
     scalar('a', q.uncached.call('count')),
     scalar('b', q.uncached.call('count')),
     scalar('c', q.uncached.number(1)),
   ];
 
   test('emits the kept entries in order, chaining a duplicate body to its first name', () => {
-    expect(scalarWithEntries(testInterning.cached, entries, new Set(['a', 'b', 'c']))).toEqual([
+    expect(scalarWithEntries(testInterning.cached, entries)).toEqual([
       q.uncached.cse(q.uncached.unqualifiedIdentifier('a'), q.uncached.call('count')),
       q.uncached.cse(q.uncached.unqualifiedIdentifier('b'), q.uncached.ident('a')),
       q.uncached.cse(q.uncached.unqualifiedIdentifier('c'), q.uncached.number(1)),
     ]);
   });
 
-  test('drops an entry nothing reaches', () => {
-    expect(scalarWithEntries(testInterning.cached, entries, new Set(['b']))).toEqual([
-      q.uncached.cse(q.uncached.unqualifiedIdentifier('b'), q.uncached.call('count')),
-    ]);
-  });
-
   test('emits a name bound twice to one body once, and rejects two bodies under one name', () => {
-    const same: ScalarEntry[] = [
+    const same: QueryCSENode[] = [
       scalar('a', q.uncached.call('count')),
       scalar('a', q.uncached.call('count')),
     ];
-    expect(scalarWithEntries(testInterning.cached, same, new Set(['a']))).toEqual([
+    expect(scalarWithEntries(testInterning.cached, same)).toEqual([
       q.uncached.cse(q.uncached.unqualifiedIdentifier('a'), q.uncached.call('count')),
     ]);
-    const different: ScalarEntry[] = [
+    const different: QueryCSENode[] = [
       scalar('a', q.uncached.call('count')),
       scalar('a', q.uncached.call('sum', [q.uncached.ident('n')])),
     ];
-    expect(() => scalarWithEntries(testInterning.cached, different, new Set(['a']))).toThrow(
+    expect(() => scalarWithEntries(testInterning.cached, different)).toThrow(
       ConflictingCommonExpressionError,
     );
   });
 
   test('keeps two bodies apart when they bind different values', () => {
-    const bound: ScalarEntry[] = [
+    const bound: QueryCSENode[] = [
       scalar('a', q.uncached.param('p', 1, 'int64')),
       scalar('b', q.uncached.param('p', 2, 'int64')),
     ];
-    expect(scalarWithEntries(testInterning.cached, bound, new Set(['a', 'b']))).toEqual([
+    expect(scalarWithEntries(testInterning.cached, bound)).toEqual([
       q.uncached.cse(q.uncached.unqualifiedIdentifier('a'), q.uncached.param('p', 1, 'int64')),
       q.uncached.cse(q.uncached.unqualifiedIdentifier('b'), q.uncached.param('p', 2, 'int64')),
     ]);

@@ -100,9 +100,10 @@ Test a path in this order:
    resolved values allowed by `projectDBSettings`. `collect.schema.owner`
    holds the resolved `collect.schema` variant, and
    `collect.schema.default_retention` holds its default retention when set
-   (`projectCollectSettings`). `integrations.<id>` holds the settings keys
-   listed in that integration's `revision_settings` manifest field and set in
-   the project config.
+   (`projectCollectSettings`). `collect.signals.profiles` is `true` when the
+   project collects profiles and absent otherwise. `integrations.<id>` holds
+   the keys listed in that integration's `revision_settings` manifest field
+   and set in the project config.
    `writeProjectFiles` and `installIntegrations` write it. `noemata publish`
    rewrites it before planning. `noemata init` records the projected settings
    in generation 0 because a file-store draft does not hold the file.

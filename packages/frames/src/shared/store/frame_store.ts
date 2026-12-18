@@ -4080,13 +4080,13 @@ export class FrameStore {
       );
       for (const entry of entries) {
         const resolution = resolutions.get(entry.table)!;
-        if ('missing' in resolution) {
+        if (!('table' in resolution)) {
           issues.push(
             resourceIssue(
               'resource_table',
               entry.key,
               entryPointer(entry, 'table'),
-              resolution.missing.reason,
+              ('missing' in resolution ? resolution.missing : resolution.unsupported).reason,
             ),
           );
           continue;

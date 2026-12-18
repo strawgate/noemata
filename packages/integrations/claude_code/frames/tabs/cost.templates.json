@@ -31,7 +31,7 @@
                     "items": [
                       {
                         "@block/use": {
-                          "ref": "@frames/@claude_code/tabs/usage.templates.json#/block/flow_controls",
+                          "ref": "@frames/@claude_code/tabs/cost.templates.json#/block/flow_controls",
                           "id": "flow_controls"
                         }
                       }
@@ -47,7 +47,9 @@
                       {
                         "@block/case": {
                           "lookup": {
-                            "from": { "@expr/get": "breakdown" },
+                            "from": {
+                              "@expr/get": "breakdown"
+                            },
                             "cases": {
                               "Model → effort": {
                                 "@block/treemap": {
@@ -63,8 +65,12 @@
                                             "Value": {
                                               "@expr/case": {
                                                 "lookup": {
-                                                  "from": { "@expr/get": "measure" },
-                                                  "cases": { "Tokens": "Tokens" },
+                                                  "from": {
+                                                    "@expr/get": "measure"
+                                                  },
+                                                  "cases": {
+                                                    "Tokens": "Tokens"
+                                                  },
                                                   "default": "Cost"
                                                 }
                                               }
@@ -77,7 +83,11 @@
                                   },
                                   "group": ["L1", "L2"],
                                   "value": "Value",
-                                  "scales": { "color": { "share": "model" } },
+                                  "scales": {
+                                    "color": {
+                                      "share": "model"
+                                    }
+                                  },
                                   "title": "Where it goes",
                                   "description": "Area = the selected measure, model → effort."
                                 }
@@ -96,8 +106,12 @@
                                             "Value": {
                                               "@expr/case": {
                                                 "lookup": {
-                                                  "from": { "@expr/get": "measure" },
-                                                  "cases": { "Tokens": "Tokens" },
+                                                  "from": {
+                                                    "@expr/get": "measure"
+                                                  },
+                                                  "cases": {
+                                                    "Tokens": "Tokens"
+                                                  },
                                                   "default": "Cost"
                                                 }
                                               }
@@ -110,9 +124,95 @@
                                   },
                                   "group": ["L1", "L2"],
                                   "value": "Value",
-                                  "scales": { "color": { "share": "model" } },
+                                  "scales": {
+                                    "color": {
+                                      "share": "model"
+                                    }
+                                  },
                                   "title": "Where it goes",
                                   "description": "Area = the selected measure, model → skill."
+                                }
+                              },
+                              "Model → repository": {
+                                "@block/treemap": {
+                                  "id": "usage_treemap_repository",
+                                  "from": {
+                                    "@expr/query": {
+                                      "from": "metrics_sum",
+                                      "select": [
+                                        {
+                                          "as": {
+                                            "L1": "ModelLabel",
+                                            "L2": "RepositoryLabel",
+                                            "Value": {
+                                              "@expr/case": {
+                                                "lookup": {
+                                                  "from": {
+                                                    "@expr/get": "measure"
+                                                  },
+                                                  "cases": {
+                                                    "Tokens": "Tokens"
+                                                  },
+                                                  "default": "Cost"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      ],
+                                      "group_by": ["L1", "L2"]
+                                    }
+                                  },
+                                  "group": ["L1", "L2"],
+                                  "value": "Value",
+                                  "scales": {
+                                    "color": {
+                                      "share": "model"
+                                    }
+                                  },
+                                  "title": "Where it goes",
+                                  "description": "Shows the selected measure grouped by model and repository."
+                                }
+                              },
+                              "Model → user": {
+                                "@block/treemap": {
+                                  "id": "usage_treemap_user",
+                                  "from": {
+                                    "@expr/query": {
+                                      "from": "metrics_sum",
+                                      "select": [
+                                        {
+                                          "as": {
+                                            "L1": "ModelLabel",
+                                            "L2": "UserLabel",
+                                            "Value": {
+                                              "@expr/case": {
+                                                "lookup": {
+                                                  "from": {
+                                                    "@expr/get": "measure"
+                                                  },
+                                                  "cases": {
+                                                    "Tokens": "Tokens"
+                                                  },
+                                                  "default": "Cost"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      ],
+                                      "group_by": ["L1", "L2"]
+                                    }
+                                  },
+                                  "group": ["L1", "L2"],
+                                  "value": "Value",
+                                  "scales": {
+                                    "color": {
+                                      "share": "model"
+                                    }
+                                  },
+                                  "title": "Where it goes",
+                                  "description": "Shows the selected measure grouped by model and user."
                                 }
                               }
                             },
@@ -130,8 +230,12 @@
                                           "Value": {
                                             "@expr/case": {
                                               "lookup": {
-                                                "from": { "@expr/get": "measure" },
-                                                "cases": { "Tokens": "Tokens" },
+                                                "from": {
+                                                  "@expr/get": "measure"
+                                                },
+                                                "cases": {
+                                                  "Tokens": "Tokens"
+                                                },
                                                 "default": "Cost"
                                               }
                                             }
@@ -144,7 +248,11 @@
                                 },
                                 "group": ["L1", "L2"],
                                 "value": "Value",
-                                "scales": { "color": { "share": "model" } },
+                                "scales": {
+                                  "color": {
+                                    "share": "model"
+                                  }
+                                },
                                 "title": "Where it goes",
                                 "description": "Area = the selected measure, model → request class."
                               }
@@ -161,17 +269,49 @@
                               "select": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "breakdown" },
+                                    "from": {
+                                      "@expr/get": "breakdown"
+                                    },
                                     "cases": {
                                       "Model → effort": [
-                                        { "as": { "Key": "EffortLabel" } },
+                                        {
+                                          "as": {
+                                            "Key": "EffortLabel"
+                                          }
+                                        },
                                         "Cost",
                                         "Tokens",
                                         "CacheWriteShare",
                                         "CostPerMTok"
                                       ],
                                       "Model → skill": [
-                                        { "as": { "Key": "SkillLabel" } },
+                                        {
+                                          "as": {
+                                            "Key": "SkillLabel"
+                                          }
+                                        },
+                                        "Cost",
+                                        "Tokens",
+                                        "CacheWriteShare",
+                                        "CostPerMTok"
+                                      ],
+                                      "Model → repository": [
+                                        {
+                                          "as": {
+                                            "Key": "RepositoryLabel"
+                                          }
+                                        },
+                                        "Cost",
+                                        "Tokens",
+                                        "CacheWriteShare",
+                                        "CostPerMTok"
+                                      ],
+                                      "Model → user": [
+                                        {
+                                          "as": {
+                                            "Key": "UserLabel"
+                                          }
+                                        },
                                         "Cost",
                                         "Tokens",
                                         "CacheWriteShare",
@@ -179,7 +319,11 @@
                                       ]
                                     },
                                     "default": [
-                                      { "as": { "Key": "RequestClassLabel" } },
+                                      {
+                                        "as": {
+                                          "Key": "RequestClassLabel"
+                                        }
+                                      },
                                       "Cost",
                                       "Tokens",
                                       "CacheWriteShare",
@@ -265,19 +409,49 @@
                                   "select": {
                                     "@expr/case": {
                                       "lookup": {
-                                        "from": { "@expr/get": "breakdown" },
+                                        "from": {
+                                          "@expr/get": "breakdown"
+                                        },
                                         "cases": {
                                           "Model → effort": [
-                                            { "as": { "Key": "EffortLabel" } },
+                                            {
+                                              "as": {
+                                                "Key": "EffortLabel"
+                                              }
+                                            },
                                             "ApiRequestCount"
                                           ],
                                           "Model → skill": [
-                                            { "as": { "Key": "SkillLabel" } },
+                                            {
+                                              "as": {
+                                                "Key": "SkillLabel"
+                                              }
+                                            },
+                                            "ApiRequestCount"
+                                          ],
+                                          "Model → repository": [
+                                            {
+                                              "as": {
+                                                "Key": "RepositoryLabel"
+                                              }
+                                            },
+                                            "ApiRequestCount"
+                                          ],
+                                          "Model → user": [
+                                            {
+                                              "as": {
+                                                "Key": "UserLabel"
+                                              }
+                                            },
                                             "ApiRequestCount"
                                           ]
                                         },
                                         "default": [
-                                          { "as": { "Key": "RequestClassLabel" } },
+                                          {
+                                            "as": {
+                                              "Key": "RequestClassLabel"
+                                            }
+                                          },
                                           "ApiRequestCount"
                                         ]
                                       }
@@ -296,19 +470,49 @@
                                   "select": {
                                     "@expr/case": {
                                       "lookup": {
-                                        "from": { "@expr/get": "breakdown" },
+                                        "from": {
+                                          "@expr/get": "breakdown"
+                                        },
                                         "cases": {
                                           "Model → effort": [
-                                            { "as": { "Key": "EffortLabel" } },
+                                            {
+                                              "as": {
+                                                "Key": "EffortLabel"
+                                              }
+                                            },
                                             "ActiveSessionCount"
                                           ],
                                           "Model → skill": [
-                                            { "as": { "Key": "SkillLabel" } },
+                                            {
+                                              "as": {
+                                                "Key": "SkillLabel"
+                                              }
+                                            },
+                                            "ActiveSessionCount"
+                                          ],
+                                          "Model → repository": [
+                                            {
+                                              "as": {
+                                                "Key": "RepositoryLabel"
+                                              }
+                                            },
+                                            "ActiveSessionCount"
+                                          ],
+                                          "Model → user": [
+                                            {
+                                              "as": {
+                                                "Key": "UserLabel"
+                                              }
+                                            },
                                             "ActiveSessionCount"
                                           ]
                                         },
                                         "default": [
-                                          { "as": { "Key": "RequestClassLabel" } },
+                                          {
+                                            "as": {
+                                              "Key": "RequestClassLabel"
+                                            }
+                                          },
                                           "ActiveSessionCount"
                                         ]
                                       }
@@ -348,6 +552,12 @@
                       },
                       {
                         "value": "Model → request class"
+                      },
+                      {
+                        "value": "Model → repository"
+                      },
+                      {
+                        "value": "Model → user"
                       }
                     ],
                     "selected": {
@@ -416,8 +626,34 @@
             "items": [
               {
                 "@block/use": {
-                  "ref": "@frames/@claude_code/tabs/usage.templates.json#/block/breakdown_section",
+                  "ref": "@frames/@claude_code/tabs/cost.templates.json#/block/breakdown_section",
                   "id": "breakdown_section"
+                }
+              },
+              {
+                "@block/use": {
+                  "ref": "@frames/@claude_code/tabs/cost.templates.json#/block/expensive_turns",
+                  "id": "expensive_turns"
+                }
+              },
+              {
+                "@block/grid": {
+                  "cols": 2,
+                  "default_rows": 3,
+                  "items": [
+                    {
+                      "@block/use": {
+                        "ref": "@frames/@claude_code/tabs/cost.templates.json#/block/cache_misses",
+                        "id": "cache_misses"
+                      }
+                    },
+                    {
+                      "@block/use": {
+                        "ref": "@frames/@claude_code/tabs/cost.templates.json#/block/starting_context",
+                        "id": "starting_context"
+                      }
+                    }
+                  ]
                 }
               },
               {
@@ -427,19 +663,19 @@
                   "items": [
                     {
                       "@block/use": {
-                        "ref": "@frames/@claude_code/tabs/usage.templates.json#/block/outliers",
+                        "ref": "@frames/@claude_code/tabs/cost.templates.json#/block/outliers",
                         "id": "outliers"
                       }
                     },
                     {
                       "@block/use": {
-                        "ref": "@frames/@claude_code/tabs/usage.templates.json#/block/cache_write_share",
-                        "id": "cache_write_share"
+                        "ref": "@frames/@claude_code/tabs/cost.templates.json#/block/cache_hit_rate",
+                        "id": "cache_hit_rate"
                       }
                     },
                     {
                       "@block/use": {
-                        "ref": "@frames/@claude_code/tabs/usage.templates.json#/block/cost_per_mtok",
+                        "ref": "@frames/@claude_code/tabs/cost.templates.json#/block/cost_per_mtok",
                         "id": "cost_per_mtok"
                       }
                     }
@@ -447,30 +683,6 @@
                 }
               }
             ]
-          }
-        }
-      },
-      "cache_write_share": {
-        "reference": {
-          "@block/plot": {
-            "line_y": {
-              "id": "cache_write_share_over_time",
-              "from": {
-                "@expr/timeseries_query": {
-                  "from": "token_usage",
-                  "select": ["CacheWriteShare"]
-                }
-              },
-              "y": "CacheWriteShare",
-              "scales": {
-                "y": {
-                  "label": "Cache-write share",
-                  "format": "percent"
-                }
-              },
-              "title": "Cache-write share",
-              "description": "Share of tokens written to cache — context churn. Cache hit rate carries no signal here: it sits structurally at ~100% because the median fresh input is 2 tokens."
-            }
           }
         }
       },
@@ -509,7 +721,9 @@
                               "select": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
                                     "cases": {
                                       "Tokens": [
                                         {
@@ -517,7 +731,11 @@
                                             "Key": "coalesce(nullif(SessionId, ''), 'unknown')"
                                           }
                                         },
-                                        { "as": { "Amount": "Tokens" } }
+                                        {
+                                          "as": {
+                                            "Amount": "Tokens"
+                                          }
+                                        }
                                       ]
                                     },
                                     "default": [
@@ -526,7 +744,11 @@
                                           "Key": "coalesce(nullif(SessionId, ''), 'unknown')"
                                         }
                                       },
-                                      { "as": { "Amount": "Cost" } }
+                                      {
+                                        "as": {
+                                          "Amount": "Cost"
+                                        }
+                                      }
                                     ]
                                   }
                                 }
@@ -556,9 +778,19 @@
                               "format": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
-                                    "cases": { "Tokens": { "number": { "compact": true } } },
-                                    "default": { "currency": "USD" }
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
+                                    "cases": {
+                                      "Tokens": {
+                                        "number": {
+                                          "compact": true
+                                        }
+                                      }
+                                    },
+                                    "default": {
+                                      "currency": "USD"
+                                    }
                                   }
                                 }
                               }
@@ -581,16 +813,34 @@
                               "select": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
                                     "cases": {
                                       "Tokens": [
-                                        { "as": { "Key": "ModelLabel" } },
-                                        { "as": { "Amount": "Tokens" } }
+                                        {
+                                          "as": {
+                                            "Key": "ModelLabel"
+                                          }
+                                        },
+                                        {
+                                          "as": {
+                                            "Amount": "Tokens"
+                                          }
+                                        }
                                       ]
                                     },
                                     "default": [
-                                      { "as": { "Key": "ModelLabel" } },
-                                      { "as": { "Amount": "Cost" } }
+                                      {
+                                        "as": {
+                                          "Key": "ModelLabel"
+                                        }
+                                      },
+                                      {
+                                        "as": {
+                                          "Amount": "Cost"
+                                        }
+                                      }
                                     ]
                                   }
                                 }
@@ -620,9 +870,19 @@
                               "format": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
-                                    "cases": { "Tokens": { "number": { "compact": true } } },
-                                    "default": { "currency": "USD" }
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
+                                    "cases": {
+                                      "Tokens": {
+                                        "number": {
+                                          "compact": true
+                                        }
+                                      }
+                                    },
+                                    "default": {
+                                      "currency": "USD"
+                                    }
                                   }
                                 }
                               }
@@ -646,16 +906,34 @@
                               "select": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
                                     "cases": {
                                       "Tokens": [
-                                        { "as": { "Key": "EffortLabel" } },
-                                        { "as": { "Amount": "Tokens" } }
+                                        {
+                                          "as": {
+                                            "Key": "EffortLabel"
+                                          }
+                                        },
+                                        {
+                                          "as": {
+                                            "Amount": "Tokens"
+                                          }
+                                        }
                                       ]
                                     },
                                     "default": [
-                                      { "as": { "Key": "EffortLabel" } },
-                                      { "as": { "Amount": "Cost" } }
+                                      {
+                                        "as": {
+                                          "Key": "EffortLabel"
+                                        }
+                                      },
+                                      {
+                                        "as": {
+                                          "Amount": "Cost"
+                                        }
+                                      }
                                     ]
                                   }
                                 }
@@ -685,9 +963,19 @@
                               "format": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
-                                    "cases": { "Tokens": { "number": { "compact": true } } },
-                                    "default": { "currency": "USD" }
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
+                                    "cases": {
+                                      "Tokens": {
+                                        "number": {
+                                          "compact": true
+                                        }
+                                      }
+                                    },
+                                    "default": {
+                                      "currency": "USD"
+                                    }
                                   }
                                 }
                               }
@@ -714,16 +1002,34 @@
                               "select": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
                                     "cases": {
                                       "Tokens": [
-                                        { "as": { "Key": "AgentLabel" } },
-                                        { "as": { "Amount": "Tokens" } }
+                                        {
+                                          "as": {
+                                            "Key": "AgentLabel"
+                                          }
+                                        },
+                                        {
+                                          "as": {
+                                            "Amount": "Tokens"
+                                          }
+                                        }
                                       ]
                                     },
                                     "default": [
-                                      { "as": { "Key": "AgentLabel" } },
-                                      { "as": { "Amount": "Cost" } }
+                                      {
+                                        "as": {
+                                          "Key": "AgentLabel"
+                                        }
+                                      },
+                                      {
+                                        "as": {
+                                          "Amount": "Cost"
+                                        }
+                                      }
                                     ]
                                   }
                                 }
@@ -753,9 +1059,19 @@
                               "format": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
-                                    "cases": { "Tokens": { "number": { "compact": true } } },
-                                    "default": { "currency": "USD" }
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
+                                    "cases": {
+                                      "Tokens": {
+                                        "number": {
+                                          "compact": true
+                                        }
+                                      }
+                                    },
+                                    "default": {
+                                      "currency": "USD"
+                                    }
                                   }
                                 }
                               }
@@ -778,16 +1094,34 @@
                               "select": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
                                     "cases": {
                                       "Tokens": [
-                                        { "as": { "Key": "SkillLabel" } },
-                                        { "as": { "Amount": "Tokens" } }
+                                        {
+                                          "as": {
+                                            "Key": "SkillLabel"
+                                          }
+                                        },
+                                        {
+                                          "as": {
+                                            "Amount": "Tokens"
+                                          }
+                                        }
                                       ]
                                     },
                                     "default": [
-                                      { "as": { "Key": "SkillLabel" } },
-                                      { "as": { "Amount": "Cost" } }
+                                      {
+                                        "as": {
+                                          "Key": "SkillLabel"
+                                        }
+                                      },
+                                      {
+                                        "as": {
+                                          "Amount": "Cost"
+                                        }
+                                      }
                                     ]
                                   }
                                 }
@@ -817,9 +1151,19 @@
                               "format": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
-                                    "cases": { "Tokens": { "number": { "compact": true } } },
-                                    "default": { "currency": "USD" }
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
+                                    "cases": {
+                                      "Tokens": {
+                                        "number": {
+                                          "compact": true
+                                        }
+                                      }
+                                    },
+                                    "default": {
+                                      "currency": "USD"
+                                    }
                                   }
                                 }
                               }
@@ -842,16 +1186,34 @@
                               "select": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
                                     "cases": {
                                       "Tokens": [
-                                        { "as": { "Key": "McpServerLabel" } },
-                                        { "as": { "Amount": "Tokens" } }
+                                        {
+                                          "as": {
+                                            "Key": "McpServerLabel"
+                                          }
+                                        },
+                                        {
+                                          "as": {
+                                            "Amount": "Tokens"
+                                          }
+                                        }
                                       ]
                                     },
                                     "default": [
-                                      { "as": { "Key": "McpServerLabel" } },
-                                      { "as": { "Amount": "Cost" } }
+                                      {
+                                        "as": {
+                                          "Key": "McpServerLabel"
+                                        }
+                                      },
+                                      {
+                                        "as": {
+                                          "Amount": "Cost"
+                                        }
+                                      }
                                     ]
                                   }
                                 }
@@ -881,9 +1243,19 @@
                               "format": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
-                                    "cases": { "Tokens": { "number": { "compact": true } } },
-                                    "default": { "currency": "USD" }
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
+                                    "cases": {
+                                      "Tokens": {
+                                        "number": {
+                                          "compact": true
+                                        }
+                                      }
+                                    },
+                                    "default": {
+                                      "currency": "USD"
+                                    }
                                   }
                                 }
                               }
@@ -906,16 +1278,34 @@
                               "select": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
                                     "cases": {
                                       "Tokens": [
-                                        { "as": { "Key": "RequestClassLabel" } },
-                                        { "as": { "Amount": "Tokens" } }
+                                        {
+                                          "as": {
+                                            "Key": "RequestClassLabel"
+                                          }
+                                        },
+                                        {
+                                          "as": {
+                                            "Amount": "Tokens"
+                                          }
+                                        }
                                       ]
                                     },
                                     "default": [
-                                      { "as": { "Key": "RequestClassLabel" } },
-                                      { "as": { "Amount": "Cost" } }
+                                      {
+                                        "as": {
+                                          "Key": "RequestClassLabel"
+                                        }
+                                      },
+                                      {
+                                        "as": {
+                                          "Amount": "Cost"
+                                        }
+                                      }
                                     ]
                                   }
                                 }
@@ -945,9 +1335,19 @@
                               "format": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
-                                    "cases": { "Tokens": { "number": { "compact": true } } },
-                                    "default": { "currency": "USD" }
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
+                                    "cases": {
+                                      "Tokens": {
+                                        "number": {
+                                          "compact": true
+                                        }
+                                      }
+                                    },
+                                    "default": {
+                                      "currency": "USD"
+                                    }
                                   }
                                 }
                               }
@@ -970,16 +1370,34 @@
                               "select": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
                                     "cases": {
                                       "Tokens": [
-                                        { "as": { "Key": "UserLabel" } },
-                                        { "as": { "Amount": "Tokens" } }
+                                        {
+                                          "as": {
+                                            "Key": "UserLabel"
+                                          }
+                                        },
+                                        {
+                                          "as": {
+                                            "Amount": "Tokens"
+                                          }
+                                        }
                                       ]
                                     },
                                     "default": [
-                                      { "as": { "Key": "UserLabel" } },
-                                      { "as": { "Amount": "Cost" } }
+                                      {
+                                        "as": {
+                                          "Key": "UserLabel"
+                                        }
+                                      },
+                                      {
+                                        "as": {
+                                          "Amount": "Cost"
+                                        }
+                                      }
                                     ]
                                   }
                                 }
@@ -1009,9 +1427,19 @@
                               "format": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
-                                    "cases": { "Tokens": { "number": { "compact": true } } },
-                                    "default": { "currency": "USD" }
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
+                                    "cases": {
+                                      "Tokens": {
+                                        "number": {
+                                          "compact": true
+                                        }
+                                      }
+                                    },
+                                    "default": {
+                                      "currency": "USD"
+                                    }
                                   }
                                 }
                               }
@@ -1034,16 +1462,34 @@
                               "select": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
                                     "cases": {
                                       "Tokens": [
-                                        { "as": { "Key": "EntrypointLabel" } },
-                                        { "as": { "Amount": "Tokens" } }
+                                        {
+                                          "as": {
+                                            "Key": "EntrypointLabel"
+                                          }
+                                        },
+                                        {
+                                          "as": {
+                                            "Amount": "Tokens"
+                                          }
+                                        }
                                       ]
                                     },
                                     "default": [
-                                      { "as": { "Key": "EntrypointLabel" } },
-                                      { "as": { "Amount": "Cost" } }
+                                      {
+                                        "as": {
+                                          "Key": "EntrypointLabel"
+                                        }
+                                      },
+                                      {
+                                        "as": {
+                                          "Amount": "Cost"
+                                        }
+                                      }
                                     ]
                                   }
                                 }
@@ -1073,9 +1519,19 @@
                               "format": {
                                 "@expr/case": {
                                   "lookup": {
-                                    "from": { "@expr/get": "measure" },
-                                    "cases": { "Tokens": { "number": { "compact": true } } },
-                                    "default": { "currency": "USD" }
+                                    "from": {
+                                      "@expr/get": "measure"
+                                    },
+                                    "cases": {
+                                      "Tokens": {
+                                        "number": {
+                                          "compact": true
+                                        }
+                                      }
+                                    },
+                                    "default": {
+                                      "currency": "USD"
+                                    }
                                   }
                                 }
                               }
@@ -1092,6 +1548,304 @@
                 }
               }
             }
+          }
+        }
+      },
+      "cache_hit_rate": {
+        "reference": {
+          "@block/plot": {
+            "line_y": {
+              "id": "cache_hit_rate_over_time",
+              "from": {
+                "@expr/timeseries_query": {
+                  "from": "llm_requests",
+                  "select": [
+                    {
+                      "as": {
+                        "CacheHitRate": "sum(ApiCacheReadTokens) / nullif(sum(PromptTokens), 0)"
+                      }
+                    }
+                  ]
+                }
+              },
+              "y": "CacheHitRate",
+              "scales": {
+                "y": {
+                  "label": "Cache hit rate",
+                  "format": "percent"
+                }
+              },
+              "title": "Cache hit rate",
+              "description": "Cache reads as a share of input, cache-read, and cache-write tokens."
+            }
+          }
+        }
+      },
+      "expensive_turns": {
+        "reference": {
+          "@block/table": {
+            "id": "expensive_turns_table",
+            "from": {
+              "@expr/query": {
+                "from": {
+                  "@expr/use": "@frames/@claude_code/claude_code.templates.json#/expr/explained_turns"
+                },
+                "select": [
+                  "SessionId",
+                  "TurnStart",
+                  "UserEmail",
+                  "TurnModel",
+                  "TurnRequestCount",
+                  "SubagentCount",
+                  "TurnCost",
+                  "TurnReasons"
+                ],
+                "order_by": {
+                  "by": {
+                    "TurnCost": "desc"
+                  }
+                },
+                "limit": 100
+              }
+            },
+            "defer": {
+              "titles": {
+                "from": {
+                  "@expr/query": {
+                    "from": "sessions",
+                    "select": [
+                      "SessionId",
+                      {
+                        "as": {
+                          "Title": "SessionLabel"
+                        }
+                      }
+                    ],
+                    "where": "SessionId IN (SELECT SessionId FROM visible)",
+                    "group_by": "SessionId"
+                  }
+                },
+                "on": "SessionId"
+              }
+            },
+            "overflow": {
+              "pagination": {
+                "page_size": {
+                  "@expr/state": 8
+                }
+              }
+            },
+            "row_trigger": {
+              "link": {
+                "route": {
+                  "route": "@claude_code/sessions/{SessionId}/cost",
+                  "params": {
+                    "SessionId": {
+                      "@expr/get": "SessionId"
+                    }
+                  }
+                }
+              }
+            },
+            "columns": [
+              {
+                "title": "Started",
+                "value": "TurnStart",
+                "format": "relative"
+              },
+              {
+                "title": "Session",
+                "value": "Title"
+              },
+              {
+                "title": "User",
+                "value": "UserEmail"
+              },
+              {
+                "title": "Model",
+                "value": "TurnModel"
+              },
+              {
+                "title": "Requests",
+                "value": "TurnRequestCount",
+                "format": {
+                  "number": {}
+                }
+              },
+              {
+                "title": "Subagents",
+                "value": "SubagentCount",
+                "format": {
+                  "number": {}
+                }
+              },
+              {
+                "title": "Cost",
+                "value": "TurnCost",
+                "format": {
+                  "currency": "USD"
+                }
+              },
+              {
+                "title": "Why",
+                "value": "TurnReasons"
+              }
+            ],
+            "title": "Most expensive turns",
+            "description": "A turn includes one prompt and its requests, including subagents. Why lists cost drivers: at least 50 requests; subagents costing at least 25% of the turn; a cache rebuild after an hour idle when input and cache writes cost at least 40% of the turn; output costing at least 40% of the turn; or peak context of at least 200K tokens."
+          }
+        }
+      },
+      "cache_misses": {
+        "reference": {
+          "@block/table": {
+            "id": "cache_miss_causes",
+            "from": {
+              "@expr/query": {
+                "from": {
+                  "@expr/use": "@frames/@claude_code/claude_code.templates.json#/expr/cache_misses"
+                },
+                "select": [
+                  {
+                    "as": {
+                      "Cause": "multiIf(CacheMissCause = 'ttl_expired_1h' OR CacheMissCause = 'idle_over_1h', 'Idle over 1 hour', CacheMissCause = 'ttl_expired_5m', 'Idle over 5 minutes', CacheMissCause = 'model_changed', 'Model changed', CacheMissCause = 'unknown', 'Unknown', concat(upper(substring(CacheMissCause, 1, 1)), replaceAll(substring(CacheMissCause, 2), '_', ' ')))",
+                      "Source": "if(RequestClass = 'agent', 'Subagent', 'Main')",
+                      "MissCount": "toUInt32(count())",
+                      "LostTokens": "sum(RebuiltTokens)",
+                      "ExtraCost": "sum(RebuildCost)"
+                    }
+                  }
+                ],
+                "group_by": ["Cause", "Source"],
+                "order_by": {
+                  "by": {
+                    "ExtraCost": "desc"
+                  }
+                }
+              }
+            },
+            "empty": "No cache misses in the window.",
+            "compact": true,
+            "overflow": {
+              "pagination": {
+                "page_size": {
+                  "@expr/state": 6
+                }
+              }
+            },
+            "columns": [
+              {
+                "title": "Cause",
+                "value": "Cause"
+              },
+              {
+                "title": "Source",
+                "value": "Source"
+              },
+              {
+                "title": "Misses",
+                "value": "MissCount",
+                "format": {
+                  "number": {}
+                }
+              },
+              {
+                "title": "Tokens resent",
+                "value": "LostTokens",
+                "format": {
+                  "number": {
+                    "compact": true
+                  }
+                }
+              },
+              {
+                "title": "Extra cost",
+                "value": "ExtraCost",
+                "format": {
+                  "currency": "USD"
+                }
+              }
+            ],
+            "title": "Cache misses by cause",
+            "description": "Requests that resend context because the prompt cache no longer holds it. Extra cost is the price difference between writing and reading those tokens. A compaction rebuild is not a cache miss."
+          }
+        }
+      },
+      "starting_context": {
+        "reference": {
+          "@block/table": {
+            "id": "starting_context_table",
+            "from": {
+              "@expr/query": {
+                "from": {
+                  "@expr/use": "@frames/@claude_code/claude_code.templates.json#/expr/conversation_requests"
+                },
+                "where": "CacheOutcome = 'first' AND RequestClass = 'main'",
+                "select": [
+                  {
+                    "as": {
+                      "StartModel": "coalesce(nullif(ModelFamily, ''), 'unknown')",
+                      "StartCount": "toUInt32(count())",
+                      "MedianTokens": "quantileExact(0.5)(PromptTokens)",
+                      "MedianCost": "quantileExact(0.5)(ApiCost)",
+                      "TotalCost": "sum(ApiCost)"
+                    }
+                  }
+                ],
+                "group_by": "StartModel",
+                "order_by": {
+                  "by": {
+                    "TotalCost": "desc"
+                  }
+                }
+              }
+            },
+            "compact": true,
+            "overflow": {
+              "pagination": {
+                "page_size": {
+                  "@expr/state": 6
+                }
+              }
+            },
+            "columns": [
+              {
+                "title": "Model",
+                "value": "StartModel"
+              },
+              {
+                "title": "Sessions",
+                "value": "StartCount",
+                "format": {
+                  "number": {}
+                }
+              },
+              {
+                "title": "Median context",
+                "value": "MedianTokens",
+                "format": {
+                  "number": {
+                    "compact": true
+                  }
+                }
+              },
+              {
+                "title": "Median cost",
+                "value": "MedianCost",
+                "format": {
+                  "currency": "USD"
+                }
+              },
+              {
+                "title": "Total cost",
+                "value": "TotalCost",
+                "format": {
+                  "currency": "USD"
+                }
+              }
+            ],
+            "title": "Context at the first request",
+            "description": "Context tokens and cost in each session’s first request, including the system prompt, tool definitions, instructions, and first prompt. A session resumed after more than 3 days counts again with its full history."
           }
         }
       }

@@ -134,8 +134,8 @@ Values that vary per workflow move out of `CompileReads`:
 - `rootValues` is read at the compile and at preparation only, and it follows from the root
   level shape. It becomes a value of the shape.
 - `LevelShape.key` is built when a compile compares two shapes.
-- The view instance is the `instance` field of the prepared statement. The driver, the
-  discovered state and the fusion setting are values of the compiler.
+- The view instance is the `instance` field of the prepared statement. The driver and
+  discovered state are values of the compiler.
 
 ### 4.3 Statement shapes
 

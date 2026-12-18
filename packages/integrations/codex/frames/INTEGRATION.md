@@ -11,6 +11,7 @@ Keep those surfaces separate until a stable session identifier exists on both. C
 
 - `../src/index.ts` defines detection, filelog collection, identity enrichment, service normalization, and the installed frame pack.
 - `../src/codex_otel_config.ts` owns the `[otel]` table in `config.toml`. It enables native logs and metrics and leaves the trace exporter unset.
+- `../src/redact_content.ts` owns the attribute and payload allowlists of `codex.redact_content`.
 - `views/logs.frame.json` owns native-event and transcript vocabulary.
 - `views/metrics_sum.frame.json` owns counters and their dimensions.
 - `views/metrics_histogram.frame.json` owns distributions and their dimensions.
@@ -27,6 +28,17 @@ Keep those surfaces separate until a stable session identifier exists on both. C
 - Normalize Codex service names to `service.name = "codex"` and retain the launch surface in `codex.surface`.
 - Normalize `conversation.id` to `session.id` on native records. Normalize the filename or session-index `id` to `session.id` on transcript records.
 - Set transcript scope to `com.openai.codex.transcript`. Native Codex events use `codex_otel.log_only`. Rows with other `codex_otel::*` scopes are internal diagnostics without an `event.name`.
+
+## Redaction
+
+`integrations.installed.codex.redact_content` defaults to `false`. When enabled, the setting removes conversation content from stored records.
+
+- The managed `config.toml` section sets `log_user_prompt = false`. Codex has no setting that suppresses tool arguments, so they reach the collector, which drops them before storage.
+- The collector keeps only listed attributes of native events and transcripts, listed fields of `payload`, and listed fields of its nested objects. Record bodies are cleared.
+- `KEPT_NESTED_PAYLOAD_KEYS` lists the fields of each nested object. Add a nested object there when adding it to `KEPT_PAYLOAD_KEYS`, unless every field in it is a number, such as `usage`.
+- Fields added by later Codex releases are dropped until listed. `redact_content.test.ts` fails when the pack reads a field that appears in neither an allowlist nor `KNOWN_CONTENT_KEYS`. Classify each field using its live values.
+- Both transforms use `error_mode: propagate` under redaction, so a batch whose statement fails is dropped.
+- With `collect.collector.external`, only `log_user_prompt = false` applies, and Noemata warns when it writes the service configuration.
 
 ## Metric rules
 

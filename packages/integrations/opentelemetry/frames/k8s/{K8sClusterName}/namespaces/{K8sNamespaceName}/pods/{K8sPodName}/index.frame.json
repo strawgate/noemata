@@ -5,6 +5,17 @@
   },
   "view": {
     "imports": {
+      "@opentelemetry/views/hosts": {
+        "tables": {
+          "all_host_processes": {
+            "from": "host_processes",
+            "disable_auto_scope": true
+          }
+        }
+      },
+      "@opentelemetry/views/profiles": {
+        "tables": ["profiles"]
+      },
       "@opentelemetry/views/combined": {
         "tables": [
           "traces",

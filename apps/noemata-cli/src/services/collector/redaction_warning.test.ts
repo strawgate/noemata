@@ -6,9 +6,12 @@ import { redactionUnenforceableWarning } from './redaction_warning.ts';
 
 describe('redactionUnenforceableWarning', () => {
   let claudeCode: LoadedIntegration;
+  let codex: LoadedIntegration;
 
   beforeAll(async () => {
-    claudeCode = requireIntegration(await loadIntegrations(), 'claude_code');
+    const integrations = await loadIntegrations();
+    claudeCode = requireIntegration(integrations, 'claude_code');
+    codex = requireIntegration(integrations, 'codex');
   });
 
   it('warns when the collector belongs to someone else', () => {
@@ -20,6 +23,15 @@ describe('redactionUnenforceableWarning', () => {
       claudeCode,
     );
     expect(warning).toContain('external collector');
+  });
+
+  it('warns for each integration that asks for redaction', () => {
+    const config = {
+      integrations: { installed: { claude_code: {}, codex: { redact_content: true } } },
+      collect: { collector: { external: { hosts: 'http://localhost:4318' } } },
+    };
+    expect(redactionUnenforceableWarning(config, codex)).toContain('codex.redact_content');
+    expect(redactionUnenforceableWarning(config, claudeCode)).toBeNull();
   });
 
   it('stays quiet for a collector this project owns', () => {

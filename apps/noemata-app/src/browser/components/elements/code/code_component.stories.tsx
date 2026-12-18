@@ -128,7 +128,7 @@ const LONG_ENTRY = {
     'Checkout API errors in the EU region that page the payments on-call rotation when the 5xx ratio of /api/checkout/session and /api/checkout/confirm stays above the threshold',
   schedule: { every: '5m' },
   use: {
-    ref: '@frames/@claude_code/workflows.templates.json#/workflow/api_error_burst',
+    ref: '@frames/@claude_code/workflows.templates.json#/workflow/rate_limited',
     params: {
       threshold: 2,
       services: ['checkout', 'payments', 'cart', 'frontend', 'currency', 'shipping'],

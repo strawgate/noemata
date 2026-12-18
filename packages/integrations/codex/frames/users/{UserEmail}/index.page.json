@@ -1,0 +1,47 @@
+{
+  "title": "{{UserEmail}}",
+  "page": {
+    "@block/page": {
+      "title": {
+        "@expr/handlebars": "{{UserEmail}}"
+      },
+      "@block/column": {
+        "items": [
+          {
+            "@block/query_bar": {
+              "comparison": false
+            }
+          },
+          {
+            "@block/use": "@frames/@codex/users/user.templates.json#/block/kpis"
+          },
+          {
+            "@block/use": "@frames/@codex/users/user.templates.json#/block/cost"
+          },
+          {
+            "@block/grid": {
+              "cols": 1,
+              "default_rows": 5,
+              "items": [
+                {
+                  "@block/use": "@frames/@codex/users/user.templates.json#/block/turns"
+                }
+              ]
+            }
+          },
+          {
+            "@block/grid": {
+              "cols": 1,
+              "default_rows": 6,
+              "items": [
+                {
+                  "@block/use": "@frames/@codex/users/user.templates.json#/block/threads"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

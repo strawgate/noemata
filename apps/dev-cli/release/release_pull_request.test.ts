@@ -25,7 +25,7 @@ describe('releasePullRequestBody', () => {
         '| `noemata` | 0.2.0 | 0.2.1 |',
         '| `@noemata/demo` | 0.2.0 | 0.2.1 |',
         '',
-        'After the merge, `pnpm release:publish --base release/0.2` publishes the packages, pushes the release commit and tags, and deploys the website.',
+        'After the merge, `pnpm release:publish --base release/0.2` publishes the packages and pushes the release commit and tags. A release of the latest minor release also deploys the website.',
         '',
         '## noemata 0.2.1',
         '',

@@ -69,6 +69,24 @@ describe('evaluateReleaseLabelGate', () => {
     }).toEqual({ nextMinor: undefined, patch: undefined });
   });
 
+  it('allows patch-<major>.<minor> beside patch and blocks it without patch', () => {
+    expect({
+      paired: evaluateReleaseLabelGate({
+        branch: BRANCH,
+        pr: { ...OPEN_PR, labels: ['patch', 'patch-0.2'] },
+      }),
+      unpaired: evaluateReleaseLabelGate({
+        branch: BRANCH,
+        pr: { ...OPEN_PR, labels: ['next-minor', 'patch-0.2'] },
+      }),
+    }).toEqual({
+      paired: undefined,
+      unpaired:
+        "PR #42 for 'claude/feature' has the label patch-0.2 without patch (https://github.com/org/repo/pull/42). " +
+        'A fix for an earlier minor release also ships in the latest one: `gh pr edit 42 --remove-label next-minor --add-label patch`.',
+    });
+  });
+
   it('blocks an open PR against main without a release label, or with both', () => {
     expect({
       none: evaluateReleaseLabelGate({ branch: BRANCH, pr: { ...OPEN_PR, labels: ['migration'] } }),

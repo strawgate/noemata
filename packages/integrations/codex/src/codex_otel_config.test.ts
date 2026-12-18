@@ -5,7 +5,7 @@ const HTTP = { endpoint: 'http://127.0.0.1:4318', protocol: 'http/protobuf' } as
 
 describe('renderCodexOtelSection', () => {
   it('renders prompt-enabled OTLP/HTTP log and metric exporters', () => {
-    expect(renderCodexOtelSection(HTTP)).toBe(
+    expect(renderCodexOtelSection(HTTP, false)).toBe(
       [
         '[otel]',
         '# Managed by `noemata compose up` — points Codex telemetry at the local collector.',
@@ -23,11 +23,15 @@ describe('renderCodexOtelSection', () => {
     );
   });
 
+  it('disables prompt text at the source under redaction', () => {
+    expect(renderCodexOtelSection(HTTP, true)).toContain('log_user_prompt = false');
+  });
+
   it('uses the bare endpoint for OTLP/gRPC', () => {
-    const rendered = renderCodexOtelSection({
-      endpoint: 'http://collector:4317/',
-      protocol: 'grpc',
-    });
+    const rendered = renderCodexOtelSection(
+      { endpoint: 'http://collector:4317/', protocol: 'grpc' },
+      false,
+    );
     expect(rendered).toContain('[otel.exporter.otlp-grpc]');
     expect(rendered).toContain('[otel.metrics_exporter.otlp-grpc]');
     expect(rendered).toContain('endpoint = "http://collector:4317"');
@@ -49,7 +53,7 @@ describe('computeCodexOtelConfigEdit', () => {
       'command = "docs-mcp"',
     ].join('\n');
 
-    const result = computeCodexOtelConfigEdit(current, HTTP);
+    const result = computeCodexOtelConfigEdit(current, HTTP, false);
     expect(result).toContain('model = "gpt-5.5"');
     expect(result).toContain('[mcp_servers.docs]\ncommand = "docs-mcp"');
     expect(result).not.toContain('http://old:4317');
@@ -57,12 +61,12 @@ describe('computeCodexOtelConfigEdit', () => {
   });
 
   it('is idempotent', () => {
-    const once = computeCodexOtelConfigEdit('model = "gpt-5.5"\n', HTTP);
-    expect(computeCodexOtelConfigEdit(once, HTTP)).toBe(once);
+    const once = computeCodexOtelConfigEdit('model = "gpt-5.5"\n', HTTP, false);
+    expect(computeCodexOtelConfigEdit(once, HTTP, false)).toBe(once);
   });
 
   it('does not consume similarly named non-otel tables', () => {
-    const result = computeCodexOtelConfigEdit('[otelcol]\nendpoint = "keep"\n', HTTP);
+    const result = computeCodexOtelConfigEdit('[otelcol]\nendpoint = "keep"\n', HTTP, false);
     expect(result).toContain('[otelcol]\nendpoint = "keep"');
   });
 });

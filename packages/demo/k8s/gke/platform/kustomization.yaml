@@ -11,4 +11,5 @@ resources:
 patches:
   - path: patches/clickhouse-scheduling.yaml
   - path: patches/agent-toleration.yaml
+  - path: patches/profiler-toleration.yaml
   - path: patches/cluster-identity.yaml

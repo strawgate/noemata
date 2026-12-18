@@ -30,7 +30,7 @@ For example, `services/index.page.json` renders against `services/index.frame.js
 A page is a composable component tree:
 
 - **Layout and navigation** (`@block/stack`, `@block/grid`, `@block/panel`, `@block/tabs`, `@block/drawer`) group related questions into cards, split an entity page into tabbed sections (`routes.children`), and open detail drawers on demand.
-- **Visualizations** (`@block/plot`, `@block/table`, `@block/stat`, `@block/graph`, `@block/waterfall`, `@block/treemap`, `@block/waffle`) render time series, heatmaps, topology graphs, trace waterfalls, and rich tables where cells can contain sparklines, badges, and peek triggers.
+- **Visualizations** (`@block/plot`, `@block/table`, `@block/stat`, `@block/graph`, `@block/waterfall`, `@block/treemap`, `@block/waffle`, `@block/flamegraph`) render time series, heatmaps, topology graphs, trace waterfalls, profiles, and rich tables where cells can contain sparklines, badges, and peek triggers.
 - **Inputs and shared state** (`@block/query_bar`, `@block/field_filter`, `@block/facet`, `@block/switch`, `@expr/state`, `@expr/url_state`) let the reader filter, switch metrics, or brush a time window. Because expressions are observable, changing a switch or filter re-evaluates only the queries that depend on that state.
 - **Templates** (`@block/use`, `@expr/use`) package reusable blocks and expressions — either privately within a page or exported from a `*.templates.json` library.
 

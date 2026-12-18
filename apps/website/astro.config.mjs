@@ -220,6 +220,7 @@ export default defineConfig({
             { label: 'Overview', link: '/docs/connect-data/' },
             { label: 'Connect a database', link: '/docs/connect-data/connect-a-database/' },
             { label: 'Send telemetry', link: '/docs/connect-data/send-telemetry/' },
+            { label: 'Collect profiles', link: '/docs/connect-data/collect-profiles/' },
           ],
         },
         {

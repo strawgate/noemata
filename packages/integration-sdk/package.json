@@ -1,6 +1,6 @@
 {
   "name": "@noemata/integration-sdk",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Types and helpers for writing Noemata integrations",
   "keywords": [
     "noemata",

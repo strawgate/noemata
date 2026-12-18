@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "redact_content": {
+      "type": "boolean",
+      "description": "Store no conversation content: no prompts, responses, reasoning, instructions, tool arguments or results, commands, file changes, or thread titles, from the native log events or the rollout transcripts. Identity, thread structure, working directories, timings, token accounting, and tool, skill, and MCP server names are kept. Enforced in the collector, so it holds only for a collector this project owns. Defaults to false."
+    }
+  }
+}

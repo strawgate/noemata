@@ -42,6 +42,28 @@ export const CHART_PALETTES = {
    * carry different values and different meanings.
    */
   annotation_severity: ['critical', 'warning', 'ok', 'info', 'neutral'],
+  /**
+   * OTel `profile.frame.type` values, plus `unsymbolized` for a frame the query
+   * could not resolve to a function. Kernel and native code first, then the
+   * language runtimes.
+   */
+  profile_frame_type: [
+    'kernel',
+    'native',
+    'go',
+    'rust',
+    'cuda',
+    'jvm',
+    'dotnet',
+    'cpython',
+    'v8js',
+    'php',
+    'ruby',
+    'perl',
+    'beam',
+    'luajit',
+    'unsymbolized',
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ChartPaletteName = keyof typeof CHART_PALETTES;

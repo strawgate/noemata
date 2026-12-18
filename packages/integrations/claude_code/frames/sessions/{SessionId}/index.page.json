@@ -1,7 +1,7 @@
 {
   "title": "Claude Code · Session",
   "routes": {
-    "default": "usage",
+    "default": "cost",
     "children": {
       "conversation": {
         "title": "Conversation",
@@ -10,11 +10,11 @@
           "id": "conversation"
         }
       },
-      "usage": {
-        "title": "Usage",
+      "cost": {
+        "title": "Cost",
         "@block/use": {
-          "ref": "@frames/@claude_code/sessions/session.templates.json#/block/usage_body",
-          "id": "usage_body"
+          "ref": "@frames/@claude_code/sessions/session.templates.json#/block/cost_body",
+          "id": "cost_body"
         }
       },
       "tools": {
@@ -50,13 +50,13 @@
       "extend": {
         "titles": {
           "@expr/unbound_query": {
-            "from": "session_titles",
+            "from": "sessions",
             "select": ["SessionLabel"]
           }
         },
         "meta": {
           "@expr/unbound_query": {
-            "from": "messages",
+            "from": "sessions",
             "select": [
               "SessionWorkspace",
               "SessionBranch",
@@ -65,7 +65,11 @@
                   "Via": "SessionEntrypoint"
                 }
               },
-              "MessageCount"
+              {
+                "as": {
+                  "Messages": "if(isNull(TranscriptMessageCount), '—', toString(TranscriptMessageCount))"
+                }
+              }
             ]
           }
         },
@@ -375,10 +379,7 @@
                                 {
                                   "@block/text": {
                                     "text": {
-                                      "@expr/get": "meta.MessageCount"
-                                    },
-                                    "format": {
-                                      "number": {}
+                                      "@expr/get": "meta.Messages"
                                     },
                                     "size": "lg"
                                   }
@@ -422,7 +423,7 @@
             },
             {
               "@block/tabs": {
-                "children": ["usage", "conversation", "tools", "reliability", "linked", "timeline"]
+                "children": ["cost", "conversation", "tools", "reliability", "linked", "timeline"]
               }
             }
           ]

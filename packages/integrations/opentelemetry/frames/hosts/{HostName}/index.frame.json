@@ -5,13 +5,27 @@
   "settings": {
     "default_timerange": {
       "from": "now-1h",
-      "comparison": { "value": -1, "unit": "days" }
+      "comparison": {
+        "value": -1,
+        "unit": "days"
+      }
     }
   },
   "view": {
     "imports": {
       "@opentelemetry/views/hosts": {
-        "tables": ["hostmetrics", "hostmetrics_gauges", "host_processes"]
+        "tables": {
+          "hostmetrics": {},
+          "hostmetrics_gauges": {},
+          "host_processes": {},
+          "all_host_processes": {
+            "from": "host_processes",
+            "disable_auto_scope": true
+          }
+        }
+      },
+      "@opentelemetry/views/profiles": {
+        "tables": ["profiles"]
       },
       "@opentelemetry/views/combined": {
         "tables": [

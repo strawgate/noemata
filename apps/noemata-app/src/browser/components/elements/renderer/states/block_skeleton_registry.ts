@@ -16,6 +16,7 @@ import type { BlockSkeletonVariant } from './block_skeleton.tsx';
  */
 const VARIANT_BY_BASE: Record<string, BlockSkeletonVariant> = {
   plot: 'chart',
+  flamegraph: 'chart',
   treemap: 'chart',
   waffle: 'chart',
   waterfall: 'chart',

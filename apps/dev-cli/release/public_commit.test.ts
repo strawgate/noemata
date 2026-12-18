@@ -25,17 +25,23 @@ describe('preparePublicCommit', () => {
     const clone = mkdtempSync(path.join(os.tmpdir(), 'release-clone-'));
     git(clone, 'clone', '--quiet', published, '.');
     const releaseCommit = git(development, 'rev-parse', 'HEAD');
-    const options = { clone, source: development, releaseCommit, message: 'Release 2' };
+    const options = {
+      clone,
+      source: development,
+      releaseCommit,
+      branch: 'main',
+      fallbackParent: 'origin/main',
+      message: 'Release 2',
+    };
 
     const created = preparePublicCommit(options);
     const tip = git(published, 'rev-parse', 'HEAD');
+    expect(created).toEqual({ commit: created.commit, parent: tip, pushed: false });
     expect({
-      pushed: created.pushed,
       history: git(clone, 'log', '--format=%s|%an|%P', created.commit),
       tree: git(clone, 'rev-parse', `${created.commit}^{tree}`),
       checkedOut: git(clone, 'rev-parse', 'HEAD'),
     }).toEqual({
-      pushed: false,
       history: `Release 2|Test|${tip}\nrelease 1|Test|`,
       tree: git(development, 'rev-parse', `${releaseCommit}^{tree}`),
       checkedOut: created.commit,
@@ -45,6 +51,43 @@ describe('preparePublicCommit', () => {
     expect(preparePublicCommit(options)).toEqual(created);
 
     git(clone, 'push', '--quiet', 'origin', `${created.commit}:refs/heads/main`);
+    git(clone, 'fetch', '--quiet', 'origin');
+    expect(preparePublicCommit(options)).toEqual({ commit: created.commit, pushed: true });
+  });
+
+  it('starts a release branch of the public repository from the fallback parent', () => {
+    const published = mkdtempSync(path.join(os.tmpdir(), 'release-public-'));
+    git(published, 'clone', '--quiet', '--bare', repository('seed', ['0.2.1', '0.3.0']), '.');
+    git(published, 'tag', 'noemata@0.2.1', 'HEAD~1');
+    const development = repository('development', ['work', '0.2.2']);
+    const clone = mkdtempSync(path.join(os.tmpdir(), 'release-clone-'));
+    git(clone, 'clone', '--quiet', published, '.');
+    const releaseCommit = git(development, 'rev-parse', 'HEAD');
+    const options = {
+      clone,
+      source: development,
+      releaseCommit,
+      branch: 'release/0.2',
+      fallbackParent: 'refs/tags/noemata@0.2.1',
+      message: 'Release 0.2.2',
+    };
+
+    const created = preparePublicCommit(options);
+    expect({
+      created,
+      history: git(clone, 'log', '--format=%s', created.commit),
+      branch: git(clone, 'branch', '--show-current'),
+    }).toEqual({
+      created: {
+        commit: created.commit,
+        parent: git(published, 'rev-parse', 'noemata@0.2.1'),
+        pushed: false,
+      },
+      history: 'Release 0.2.2\n0.2.1',
+      branch: 'release/0.2',
+    });
+
+    git(clone, 'push', '--quiet', 'origin', `${created.commit}:refs/heads/release/0.2`);
     git(clone, 'fetch', '--quiet', 'origin');
     expect(preparePublicCommit(options)).toEqual({ commit: created.commit, pushed: true });
   });

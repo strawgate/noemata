@@ -1,7 +1,7 @@
 {
   "name": "@noemata/noemata-api",
   "private": true,
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Noemata HTTP API implementation and Fastify contract adapters",
   "license": "Apache-2.0",
   "type": "module",

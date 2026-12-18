@@ -1,0 +1,228 @@
+# Runs the OpenTelemetry eBPF profiler on every node. It samples on-CPU stacks
+# at 20 samples per second per CPU and exports one batch every 5 s. Off-CPU
+# profiling is disabled. The central collector writes profiles to
+# `otel_profiles`.
+#
+# The `otelcol-ebpf-profiler` distribution contains the `profiling` receiver,
+# the `k8s_attributes`, `resource_detection` and `transform` processors, and
+# the OTLP exporters; it has no ClickHouse exporter. The profiles signal is
+# behind the `service.profilesSupport` feature gate in this collector and in
+# the central collector. The OTLP profiles protocol is a development version
+# that the receiver checks, so keep this image and the central collector on
+# the same collector release.
+#
+# Both overlays run this DaemonSet. `gke/platform` lets it onto the ClickHouse
+# node. `local/` bounds its resources, mounts tracefs on the k3d node, and
+# turns on PID namespace translation, because a k3d node is a container with
+# its own PID namespace. Option names and defaults are specific to 0.166.0.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: otel-profiler
+---
+# `k8s_attributes` watches this node's pods, resolves owning Deployments through
+# ReplicaSets and CronJobs through Jobs, and reads node labels. The
+# `resource_detection` `k8s_api` detector reads the node and kube-system
+# namespace to add node and cluster UIDs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: otel-profiler
+rules:
+  - apiGroups: ['']
+    resources: ['pods', 'namespaces', 'nodes']
+    verbs: ['get', 'list', 'watch']
+  - apiGroups: ['apps']
+    resources: ['replicasets']
+    verbs: ['get', 'list', 'watch']
+  - apiGroups: ['batch']
+    resources: ['jobs']
+    verbs: ['get', 'list', 'watch']
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: otel-profiler
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: otel-profiler
+subjects:
+  # Explicit so `kubectl apply -n otel-demo -f profiler.yaml` works without kustomize.
+  - kind: ServiceAccount
+    name: otel-profiler
+    namespace: otel-demo
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-profiler-config
+data:
+  config.yaml: |
+    receivers:
+      # One resource per process, with `container.id`, `process.pid`,
+      # `process.executable.name` and `process.executable.path`. The profiler
+      # sets `service.name` from the process's OpenTelemetry process context
+      # when an SDK publishes one, and otherwise from its `OTEL_SERVICE_NAME`
+      # or the `service.name` in its `OTEL_RESOURCE_ATTRIBUTES`.
+      profiling:
+        # `none` on a node whose processes share the kernel's initial PID
+        # namespace. The local overlay sets `auto`: in a nested namespace,
+        # `none` fails at startup with "system analysis request was not
+        # handled for pid".
+        pid_namespace_translation_mode: ${env:PID_NAMESPACE_TRANSLATION_MODE}
+    processors:
+      # Adds k8s.node.name, k8s.node.uid and k8s.cluster.uid to every resource,
+      # including resources for host processes outside pods.
+      resource_detection/node:
+        detectors: [k8s_api]
+        override: false
+        k8s_api:
+          node_from_env_var: K8S_NODE_NAME
+      # Associates each process with its pod through `container.id`. The
+      # profiler extracts the agent's Kubernetes attributes plus
+      # `k8s.container.name`; k8s_attributes_parity.test.ts checks both lists.
+      k8s_attributes:
+        auth_type: serviceAccount
+        passthrough: false
+        filter:
+          node_from_env_var: K8S_NODE_NAME
+        pod_association:
+          - sources:
+              - from: resource_attribute
+                name: container.id
+        extract:
+          metadata:
+            - k8s.cluster.uid
+            - k8s.namespace.name
+            - k8s.pod.name
+            - k8s.pod.uid
+            - k8s.pod.ip
+            - k8s.pod.start_time
+            - k8s.node.name
+            - k8s.node.uid
+            - k8s.deployment.name
+            - k8s.deployment.uid
+            - k8s.replicaset.name
+            - k8s.replicaset.uid
+            - k8s.daemonset.name
+            - k8s.daemonset.uid
+            - k8s.statefulset.name
+            - k8s.statefulset.uid
+            - k8s.job.name
+            - k8s.job.uid
+            - k8s.cronjob.name
+            - k8s.cronjob.uid
+            - container.id
+            - k8s.container.name
+          labels:
+            - tag_name: k8s.pod.label.app.kubernetes.io/$$1
+              key_regex: 'app\.kubernetes\.io/(.*)'
+              from: pod
+            - tag_name: host.type
+              key: node.kubernetes.io/instance-type
+              from: node
+            - tag_name: cloud.region
+              key: topology.kubernetes.io/region
+              from: node
+            - tag_name: cloud.availability_zone
+              key: topology.kubernetes.io/zone
+              from: node
+      # `ServiceName` leads the sort key of `otel_profiles`. A process without
+      # a service name takes the name that `transform/container_service_name`
+      # in agent.yaml gives its logs. A process outside a pod, such
+      # as kubelet or containerd, takes its executable name.
+      transform/service_name:
+        error_mode: ignore
+        profile_statements:
+          - context: resource
+            conditions:
+              - resource.attributes["service.name"] == nil
+            statements:
+              - set(resource.attributes["service.name"], resource.attributes["k8s.pod.label.app.kubernetes.io/name"]) where resource.attributes["k8s.pod.label.app.kubernetes.io/name"] != nil
+              - set(resource.attributes["service.name"], resource.attributes["k8s.deployment.name"]) where resource.attributes["service.name"] == nil and resource.attributes["k8s.deployment.name"] != nil
+              - set(resource.attributes["service.name"], resource.attributes["k8s.statefulset.name"]) where resource.attributes["service.name"] == nil and resource.attributes["k8s.statefulset.name"] != nil
+              - set(resource.attributes["service.name"], resource.attributes["k8s.daemonset.name"]) where resource.attributes["service.name"] == nil and resource.attributes["k8s.daemonset.name"] != nil
+              - set(resource.attributes["service.name"], resource.attributes["k8s.job.name"]) where resource.attributes["service.name"] == nil and resource.attributes["k8s.job.name"] != nil
+              - set(resource.attributes["service.name"], resource.attributes["k8s.container.name"]) where resource.attributes["service.name"] == nil and resource.attributes["k8s.container.name"] != nil
+              - set(resource.attributes["service.name"], resource.attributes["process.executable.name"]) where resource.attributes["service.name"] == nil and resource.attributes["process.executable.name"] != nil
+    exporters:
+      # Forwards profiles to the central collector, the only ClickHouse writer.
+      # The OTLP receiver uses plaintext gRPC.
+      otlp_grpc:
+        endpoint: collector:4317
+        tls:
+          insecure: true
+    service:
+      telemetry:
+        logs:
+          level: info
+      pipelines:
+        profiles:
+          receivers: [profiling]
+          processors:
+            - resource_detection/node
+            - k8s_attributes
+            - transform/service_name
+          exporters: [otlp_grpc]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: otel-profiler
+  labels:
+    app: otel-profiler
+spec:
+  selector:
+    matchLabels:
+      app: otel-profiler
+  template:
+    metadata:
+      labels:
+        app: otel-profiler
+    spec:
+      serviceAccountName: otel-profiler
+      # The profiler reads every process's /proc entry and memory mappings.
+      hostPID: true
+      containers:
+        - name: otel-profiler
+          image: otel/opentelemetry-collector-ebpf-profiler:0.166.0
+          args:
+            - --config=/etc/otelcol/config.yaml
+            - --feature-gates=+service.profilesSupport
+          # Loading eBPF programs and reading other processes' memory requires
+          # root and CAP_BPF, CAP_PERFMON and CAP_SYS_ADMIN.
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            runAsGroup: 0
+          env:
+            - name: K8S_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: PID_NAMESPACE_TRANSLATION_MODE
+              value: none
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol
+            # The profiler attaches to the `sched_process_free` tracepoint
+            # through tracefs and exits at startup when tracefs is absent.
+            - name: tracefs
+              mountPath: /sys/kernel/tracing
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: otel-profiler-config
+        - name: tracefs
+          hostPath:
+            path: /sys/kernel/tracing
+            type: Directory

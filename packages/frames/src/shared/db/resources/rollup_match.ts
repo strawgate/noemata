@@ -18,11 +18,7 @@ import {
 } from '@noemata/sql/compile/narrowing.ts';
 import { DefinitionExpander } from '@noemata/sql/compile/expand_definitions.ts';
 import { levelNames } from '@noemata/sql/compile/references.ts';
-import {
-  outputAliases,
-  referencesNameOutsideFrom,
-  selectAliases,
-} from '@noemata/sql/compile/user_query.ts';
+import { outputAliases, selectAliases } from '@noemata/sql/compile/user_query.ts';
 import { aggregateBodies } from '@noemata/sql/compile/whole_partitions.ts';
 import type { ViewSpec } from '@noemata/sql/compile/view_spec.ts';
 import { NodeRead } from '@noemata/sql/node_read.ts';
@@ -507,9 +503,9 @@ export class RollupLevel {
     if (!demand.foldsRows || demand.aggregates.size === 0) {
       return NO_NARROWING;
     }
-    const { table, alias, select } = read;
+    const { table, select } = read;
     const { dialect, spec, unnarrowable } = this.#facts.parts;
-    if (referencesNameOutsideFrom(NodeRead.of(select), alias, dialect)) {
+    if (read.referencesOutsideFrom) {
       return NO_NARROWING;
     }
     const own = userAggregateFilters(select, table, spec, dialect);

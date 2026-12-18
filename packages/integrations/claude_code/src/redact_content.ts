@@ -41,19 +41,26 @@ const SHARED_IDENTITY_KEYS = [
   'user.account_uuid',
   'user.email',
   'user.id',
+  'vcs.owner.name',
+  'vcs.repository.name',
 ];
 
 /** Approved native event attributes beyond the shared identity keys. */
 const KEPT_EVENT_KEYS = [
   'action',
   'agent.name',
+  'agent_id',
   'agent.source',
   'agent_path_count',
   'agent_type',
   'artifacts_deleted',
   'attempt',
   'auth_method',
+  'cache_creation_1h_tokens',
+  'cache_creation_5m_tokens',
   'cache_creation_tokens',
+  'cache_miss_cause',
+  'cache_outcome',
   'cache_read_tokens',
   'category',
   'client_request_id',
@@ -148,6 +155,7 @@ const KEPT_EVENT_KEYS = [
   'system_prompt_truncated',
   'to_mode',
   'tool_hash',
+  'tool_input_hash',
   'tool_input_size_bytes',
   'tool_name',
   'tool_result_size_bytes',
@@ -367,6 +375,26 @@ export const KNOWN_CONTENT_KEYS = [
   'user_system_prompt',
 ];
 
+/** Fields of the `tool_parameters` JSON string copied to attributes before the allowlist runs. */
+const TOOL_PARAMETER_LIFTS: ReadonlyArray<[to: string, field: string]> = [
+  ['mcp_server.name', 'mcp_server_name'],
+  ['mcp_tool.name', 'mcp_tool_name'],
+];
+
+/**
+ * Copies one string field out of `tool_parameters`. The value is matched as
+ * text because `ParseJSON` fails on a truncated string, and a failed statement
+ * drops the batch under redaction.
+ */
+function toolParameterLift(to: string, field: string, scope: string): OTTLStatement {
+  const pattern = JSON.stringify(`"${field}"\\s*:\\s*"(?P<name>[^"]+)"`);
+  const source = 'log.attributes["tool_parameters"]';
+  return quotedString(
+    `set(log.attributes["${to}"], ExtractPatterns(${source}, ${pattern})["name"]) ` +
+      `where ${scope} and IsString(${source}) and IsMatch(${source}, ${pattern})`,
+  );
+}
+
 /** Message metadata copied to top-level attributes before the allowlist runs. */
 const TRANSCRIPT_MESSAGE_LIFTS: ReadonlyArray<[to: string, from: readonly string[]]> = [
   ['role', ['message', 'role']],
@@ -419,8 +447,13 @@ export function redactedTranscriptStatements(): OTTLStatement[] {
  * pipeline.
  */
 export function redactedEventLogStatements(scopeName: string): OTTLStatement[] {
-  const guard = `where instrumentation_scope.name == "${scopeName}"`;
+  const scope = `instrumentation_scope.name == "${scopeName}"`;
+  const guard = `where ${scope}`;
   return [
+    ...TOOL_PARAMETER_LIFTS.map(([to, field]) => toolParameterLift(to, field, scope)),
+    // The session ID is part of the hashed text, so equal inputs have equal
+    // hashes only within one session.
+    `set(log.attributes["tool_input_hash"], SHA256(Concat([log.attributes["session.id"], log.attributes["tool_input"]], ":"))) ${guard} and log.attributes["tool_input"] != nil`,
     keepKeys('log', KEPT_EVENT_KEYS, guard),
     // Today the body is just the event name (`EventName` carries it), but a
     // release that starts putting a payload there must not slip through.

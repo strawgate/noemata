@@ -514,7 +514,7 @@ spec:
       # The gke overlay adds the toleration for the ClickHouse node pool.
       containers:
         - name: otel-agent
-          image: otel/opentelemetry-collector-k8s:0.160.0
+          image: otel/opentelemetry-collector-k8s:0.166.0
           args: ['--config', '/etc/otelcol/config.yaml']
           # host_metrics reads /hostfs/proc and /hostfs/sys; some entries require
           # root.

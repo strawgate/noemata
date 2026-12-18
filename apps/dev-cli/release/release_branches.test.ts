@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions, latestReleaseBranch } from './release_branches.mts';
+import { compareVersions, supportedReleaseBranches } from './release_branches.mts';
 
-describe('latestReleaseBranch', () => {
-  it('picks the branch of the latest minor release by number', () => {
+describe('supportedReleaseBranches', () => {
+  it('picks the branches of the two latest minor releases by number, latest first', () => {
     expect({
-      latest: latestReleaseBranch(['release/0.9', 'release/0.10', 'release/0.2', 'main', '']),
-      none: latestReleaseBranch(['main', 'claude/release-scripts']),
-    }).toEqual({ latest: 'release/0.10', none: undefined });
+      supported: supportedReleaseBranches([
+        'release/0.9',
+        'release/0.10',
+        'release/0.2',
+        'main',
+        '',
+      ]),
+      one: supportedReleaseBranches(['release/0.2', 'main']),
+      none: supportedReleaseBranches(['main', 'claude/release-scripts']),
+    }).toEqual({
+      supported: ['release/0.10', 'release/0.9'],
+      one: ['release/0.2'],
+      none: [],
+    });
   });
 });
 

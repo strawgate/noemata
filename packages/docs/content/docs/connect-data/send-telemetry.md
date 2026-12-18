@@ -29,8 +29,9 @@ The collector's ClickHouse exporter writes to fixed tables:
 - `otel_traces`
 - `otel_logs`
 - `otel_metrics_sum`, `otel_metrics_gauge`, `otel_metrics_histogram`, `otel_metrics_exponential_histogram`, `otel_metrics_summary`
+- `otel_profiles`, written when a collector runs a `profiles` pipeline. Set [`collect.signals.profiles`](../reference/project-config.md#collect) to `true` to add the pipeline to the managed collector, or to state that an external collector runs one. See [Collect profiles](collect-profiles.md) for profiler and collector setup.
 
-The [OpenTelemetry integration](../integrations/opentelemetry.md#tables) declares the seven tables for a deployment that creates them. The `@opentelemetry/views/*` base views read the first five and expose columns named for OpenTelemetry semantic conventions, such as `ServiceName`, `DurationP95`, and `IsError`. Frames can import these views. See [Views](../frames/views.md) for details.
+The [OpenTelemetry integration](../integrations/opentelemetry.md#tables) declares all eight tables. Its base views read logs, traces, sum, gauge, and histogram metrics, and profiles. Frames can import these views, which expose OpenTelemetry semantic names such as `ServiceName`, `DurationP95`, and `IsError`. See [Views](../frames/views.md) for details.
 
 ## Who creates the tables
 

@@ -39,16 +39,22 @@ each encoder's column type must have the byte width of the destination column.
 
 ## Table layout
 
-The `@opentelemetry` pack declares the seven tables as `table` entries in
-`packages/integrations/opentelemetry/frames/**/tables.resources.json`, with the
-layout that the exporter creates since collector 0.157.0: `TimeUnix` and
-`StartTimeUnix` of the metric tables are `DateTime`. Publication creates the
-tables from those entries. Table names match the exporter's defaults
-(`otel_traces`, `otel_logs`, `otel_metrics_{sum,gauge,histogram,exponential_histogram,summary}`).
+The `@opentelemetry` pack declares the eight tables written by the exporter's
+signals as `table` entries in
+`packages/integrations/opentelemetry/frames/**/tables.resources.json`.
+Publication creates tables from those entries. Since collector 0.157.0, the
+metric tables use `DateTime` for `TimeUnix` and `StartTimeUnix`. The table
+names match the exporter's defaults: `otel_traces`, `otel_logs`,
+`otel_metrics_{sum,gauge,histogram,exponential_histogram,summary}`, and
+`otel_profiles`.
+
+`ClickHouseWriter` writes the seven tables in `TABLE_NAMES`. It has no
+encoder for `otel_profiles`, so tests insert profile rows directly.
 
 Tests and benchmarks create the tables from the same entries with
 `createCollectorTables` (`../testing/collector_tables.ts`), which renders the
-`CREATE TABLE` statement that publication renders.
+`CREATE TABLE` statement used by publication. `COLLECTOR_TABLES` includes the
+seven tables in `TABLE_NAMES` and `otel_profiles`.
 
 ## Testing
 

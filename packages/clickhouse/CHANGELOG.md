@@ -1,5 +1,11 @@
 # @noemata/clickhouse
 
+## 1.0.6
+
+### Patch Changes
+
+- @noemata/dev-cli@1.0.6
+
 ## 1.0.5
 
 ### Patch Changes

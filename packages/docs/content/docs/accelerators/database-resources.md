@@ -290,7 +290,7 @@ A table such as `"queries": { "table": { "from": "query_log" } }` in that frame'
 - A table alias or an imported table of the same name takes precedence over an inline view. Any other name that no enabled inline view defines is a physical table, which an enabled [`table`](#table) entry of the frame can declare.
 - Only the tables of the frame that holds the file read its inline views. A frame that imports such a table reads the inline view through the import.
 - Two enabled inline views with one name in the files of one frame are an error.
-- A table that reads an inline view over a table function or with clauses beyond `from` hosts no stored columns, projections, or rollups.
+- A table that reads an inline view over a table function or with clauses beyond `from` hosts no stored columns, projections, or rollups. Validation reports an enabled entry on such a table and accepts a disabled one.
 
 ## `table`
 
@@ -632,7 +632,7 @@ Pages run the analysis with `@expr/command`. Its result has one row per reported
 
 ## Pack resources
 
-A pack ships an `acceleration.resources.json` file in the folder of each frame whose view tables its resources are bound to. Stored columns, projections, and rollups in pack files start with `enabled: false`, except the eight `logs_*` stored columns of `@opentelemetry/views/logs`. Pack `table` entries for the `otel_*` tables are enabled when `collect.schema` assigns those tables to Noemata. Pages import base views through their view chains. A resource file for `views/<name>.frame.json` belongs in `views/<name>/`.
+A pack ships an `acceleration.resources.json` file beside each frame whose view tables use the declared resources. Stored columns, projections, and rollups start with `enabled: false`. The eight `logs_*` columns and ten `profiles_*` columns whose keys the exporter stores ship enabled in `@opentelemetry/views/logs` and `@opentelemetry/views/profiles`. Pack `table` entries for `otel_*` tables are enabled when `collect.schema` assigns ownership to Noemata. Pages import base views through their view chains. A resource file for `views/<name>.frame.json` belongs in `views/<name>/`.
 
 - For example, `@opentelemetry` declares the stored columns and rollups of `traces` in `views/traces/acceleration.resources.json`, beside `views/traces.frame.json`. `@clickhouse` ships inline views over `system` tables and `table` entries, and no stored columns or rollups.
 - A stored column of a table is declared once, by the pack that defines its attribute. `@opentelemetry` declares the `host.name`, `k8s.node.name` and `service.instance.id` columns of the OTel tables. `@otel_collector` and `@noemata` read those columns without declaring them. Enable the `@opentelemetry` entries together with another pack's entries for the same table.

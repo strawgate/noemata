@@ -25130,7 +25130,8 @@
                 "signal",
                 "http_status",
                 "cache",
-                "annotation_severity"
+                "annotation_severity",
+                "profile_frame_type"
               ],
               "type": "string",
               "suggestSortText": "0_palette"
@@ -25301,6 +25302,50 @@
               "aliases": {
                 "additionalProperties": {
                   "enum": ["critical", "warning", "ok", "info", "neutral"],
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            }
+          },
+          "else": {
+            "type": "object"
+          }
+        },
+        {
+          "if": {
+            "required": ["palette"],
+            "type": "object",
+            "properties": {
+              "palette": {
+                "const": "profile_frame_type",
+                "type": "string",
+                "suggestSortText": "0_palette"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "aliases": {
+                "additionalProperties": {
+                  "enum": [
+                    "kernel",
+                    "native",
+                    "go",
+                    "rust",
+                    "cuda",
+                    "jvm",
+                    "dotnet",
+                    "cpython",
+                    "v8js",
+                    "php",
+                    "ruby",
+                    "perl",
+                    "beam",
+                    "luajit",
+                    "unsymbolized"
+                  ],
                   "type": "string"
                 },
                 "type": "object"
@@ -31184,6 +31229,7 @@
           "@block/cycle",
           "@block/table",
           "@block/waterfall",
+          "@block/flamegraph",
           "@block/timeline",
           "@block/graph",
           "@block/treemap",
@@ -31334,6 +31380,9 @@
         },
         "@block/waterfall": {
           "$ref": "#/$defs/BlockWaterfall"
+        },
+        "@block/flamegraph": {
+          "$ref": "#/$defs/BlockFlameGraph"
         },
         "@block/timeline": {
           "$ref": "#/$defs/BlockTimeline"
@@ -31741,6 +31790,9 @@
         },
         "@block/waterfall": {
           "$ref": "#/$defs/BlockWaterfallInput"
+        },
+        "@block/flamegraph": {
+          "$ref": "#/$defs/BlockFlameGraphInput"
         },
         "@block/timeline": {
           "$ref": "#/$defs/BlockTimelineInput"
@@ -32958,6 +33010,15 @@
           "properties": {
             "@block/waterfall": {
               "suggestSortText": "0_@block/waterfall"
+            }
+          }
+        },
+        {
+          "required": ["@block/flamegraph"],
+          "type": "object",
+          "properties": {
+            "@block/flamegraph": {
+              "suggestSortText": "0_@block/flamegraph"
             }
           }
         },
@@ -43931,6 +43992,124 @@
         }
       ]
     },
+    "BlockFlameGraphInput": {
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/VizProps"
+        },
+        {
+          "required": ["from", "node_id", "parent_id", "label", "value"],
+          "type": "object",
+          "properties": {
+            "from": {
+              "$ref": "#/$defs/ExpressibleDataTable",
+              "suggestSortText": "0_from"
+            },
+            "node_id": {
+              "$ref": "#/$defs/ExpressibleQueryValueExpressionText",
+              "suggestSortText": "0_node_id"
+            },
+            "parent_id": {
+              "$ref": "#/$defs/ExpressibleQueryValueExpressionText",
+              "suggestSortText": "0_parent_id"
+            },
+            "label": {
+              "$ref": "#/$defs/ExpressibleQueryValueExpressionText",
+              "suggestSortText": "0_label"
+            },
+            "value": {
+              "$ref": "#/$defs/ExpressibleQueryValueExpressionText",
+              "suggestSortText": "0_value"
+            },
+            "self": {
+              "$ref": "#/$defs/ExpressibleQueryValueExpressionText"
+            },
+            "color": {
+              "$ref": "#/$defs/ExpressibleQueryValueExpressionText"
+            },
+            "detail": {
+              "$ref": "#/$defs/ExpressibleQueryValueExpressionText"
+            },
+            "orientation": {
+              "enum": ["icicle", "flame"],
+              "type": "string"
+            },
+            "limit": {
+              "$ref": "#/$defs/ExpressibleNumber"
+            },
+            "scales": {
+              "$ref": "#/$defs/HierarchyScales"
+            },
+            "node_trigger": {
+              "$ref": "#/$defs/ExpressibleRowTrigger"
+            },
+            "as": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "propertyNames": {
+                    "enum": ["selected"],
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "enum": ["selected"],
+                        "type": "string"
+                      },
+                      {
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "propertyNames": {
+                          "enum": ["selected"],
+                          "type": "string"
+                        },
+                        "type": "object"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "empty": {
+              "$ref": "#/$defs/VizEmpty"
+            }
+          }
+        }
+      ]
+    },
+    "HierarchyScales": {
+      "additionalProperties": false,
+      "type": "object",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/HierarchyColorScale"
+        },
+        "value": {
+          "$ref": "#/$defs/HierarchyValueScale"
+        }
+      }
+    },
+    "HierarchyValueScale": {
+      "additionalProperties": false,
+      "type": "object",
+      "properties": {
+        "format": {
+          "$ref": "#/$defs/ExpressibleFormat"
+        }
+      }
+    },
     "BlockTimelineInput": {
       "type": "object",
       "minProperties": 1,
@@ -44613,27 +44792,6 @@
           }
         }
       ]
-    },
-    "HierarchyScales": {
-      "additionalProperties": false,
-      "type": "object",
-      "properties": {
-        "color": {
-          "$ref": "#/$defs/HierarchyColorScale"
-        },
-        "value": {
-          "$ref": "#/$defs/HierarchyValueScale"
-        }
-      }
-    },
-    "HierarchyValueScale": {
-      "additionalProperties": false,
-      "type": "object",
-      "properties": {
-        "format": {
-          "$ref": "#/$defs/ExpressibleFormat"
-        }
-      }
     },
     "BlockWaffleInput": {
       "unevaluatedProperties": false,
@@ -46020,6 +46178,16 @@
         "@block/waterfall": {
           "$ref": "#/$defs/BlockWaterfallInput",
           "suggestSortText": "0_@block/waterfall"
+        }
+      }
+    },
+    "BlockFlameGraph": {
+      "required": ["@block/flamegraph"],
+      "type": "object",
+      "properties": {
+        "@block/flamegraph": {
+          "$ref": "#/$defs/BlockFlameGraphInput",
+          "suggestSortText": "0_@block/flamegraph"
         }
       }
     },

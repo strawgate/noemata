@@ -1,7 +1,7 @@
 import { NodeRead } from '../node_read.ts';
 import type { NodeContext } from '../node_context.ts';
 import { selectChildren } from '../query_node_children.ts';
-import type { QueryNode, QueryRelationNode } from '../query_node.ts';
+import type { QueryExpressionNode, QueryNode, QueryRelationNode } from '../query_node.ts';
 import { isOrderByAllExpression } from '../order_by_all.ts';
 import type { QueryNodeVisitor } from '../query_node_visitor.ts';
 import type { QueryParser } from '../query_parser.ts';
@@ -46,18 +46,14 @@ export function sourceColumns(
   ) {
     return undefined;
   }
-  const rows = new Map(
-    projection.scalars
-      .filter((scalar) => assembly.keep.has(scalar.name))
-      .map((scalar) => [scalar.name, scalar.body]),
-  );
-  const bindings = new Map(
-    assembly.cses
-      .filter((scalar) => assembly.keep.has(scalar.name))
-      .map((scalar) => [scalar.name, scalar.body]),
-  );
-  if ([...rows.keys()].some((name) => bindings.has(name))) {
-    return undefined;
+  const rows = projection.scalars;
+  const bindings = new Map<string, QueryExpressionNode>();
+  for (const entry of assembly.cses) {
+    const name = entry.body.name.body;
+    if (rows.has(name)) {
+      return undefined;
+    }
+    bindings.set(name, entry.body.body);
   }
   const aliases = selectAliases(select);
   const columns = new Set<string>();
@@ -87,11 +83,14 @@ export function sourceColumns(
     if (name !== self) {
       const row = rows.get(name);
       if (row !== undefined) {
-        return binding(name, row, true);
+        return binding(name, row.body, true);
       }
       const body = bindings.get(name);
       if (body !== undefined) {
-        // A binding name can also resolve to a source column. Verify exclusion before emitting.
+        // Only an explicit source projection can exclude a column with the binding's name.
+        if (projection.relation === undefined) {
+          return false;
+        }
         bindingReferences.add(name);
         return binding(name, body, false);
       }
@@ -123,8 +122,8 @@ export function sourceColumns(
   if (projection.where !== undefined && !visit(projection.where, undefined, false)) {
     return undefined;
   }
-  for (const [name, body] of rows) {
-    if (!binding(name, body, true)) {
+  for (const [name, row] of rows) {
+    if (!binding(name, row.body, true)) {
       return undefined;
     }
   }
@@ -139,7 +138,7 @@ export function sourceColumns(
     return undefined;
   }
   if (projection.relation === undefined) {
-    return bindingReferences.size === 0 ? { required, projected } : undefined;
+    return { required, projected };
   }
   const relation = narrowSourceProjection(projection.relation, required, dialect, [
     ...bindingReferences,

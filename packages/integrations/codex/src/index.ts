@@ -1,5 +1,6 @@
 import path from 'node:path';
 import {
+  type ContributeContext,
   defineIntegration,
   getBinaryVersion,
   type ProbeResult,
@@ -8,6 +9,13 @@ import {
 } from '@noemata/integration-sdk';
 import { codexIdentityStatements, readCodexIdentity } from './codex_identity.ts';
 import { computeCodexOtelConfigEdit } from './codex_otel_config.ts';
+import {
+  redactedNativeLogStatements,
+  redactedSpanEventStatements,
+  redactedSpanStatements,
+  redactedTranscriptStatements,
+} from './redact_content.ts';
+import type { CodexSettings } from './settings.ts';
 
 const CANONICAL_SERVICE_NAME = 'codex';
 const TRANSCRIPT_SCOPE_NAME = 'com.openai.codex.transcript';
@@ -67,6 +75,16 @@ const TRANSCRIPT_NORMALIZE_STATEMENTS = [
   `set(instrumentation_scope.name, "${TRANSCRIPT_SCOPE_NAME}")`,
 ];
 
+/**
+ * Removes credentials from Git remote URLs in `session_meta` payloads and raw
+ * JSONL lines. Collector configuration expands `$`, so `$$1` refers to the
+ * first capture group.
+ */
+const GIT_REMOTE_CREDENTIAL_STATEMENTS = [
+  'replace_pattern(log.attributes["payload"]["git"]["repository_url"], "://[^/]*@", "://") where log.attributes["type"] == "session_meta" and IsMap(log.attributes["payload"]) and IsMap(log.attributes["payload"]["git"]) and IsString(log.attributes["payload"]["git"]["repository_url"])',
+  String.raw`replace_pattern(log.body, "(\"repository_url\" *: *\"[^\"/]*://)[^\"/]*@", "$$1") where log.attributes["type"] == "session_meta" and IsString(log.body)`,
+];
+
 interface CodexMeta {
   /** Present when the Codex CLI is available during detection. */
   binaryPath?: string;
@@ -99,7 +117,11 @@ export default defineIntegration({
     };
   },
 
-  async contribute(probe, ctx) {
+  async contribute(probe, ctx: ContributeContext<CodexSettings>) {
+    const redactContent = ctx.settings.redact_content ?? false;
+    // With redaction on, `propagate` drops a batch whose allowlist statement
+    // failed. `ignore` would export its content.
+    const errorMode = redactContent ? 'propagate' : 'ignore';
     const codexHome = process.env.CODEX_HOME ?? path.join(ctx.home, '.codex');
     const meta: CodexMeta = probe.meta ?? {
       configPath: path.join(codexHome, 'config.toml'),
@@ -157,28 +179,50 @@ export default defineIntegration({
         },
         processors: {
           'transform/codex': {
-            error_mode: 'ignore',
+            error_mode: errorMode,
             metric_statements: [
               { context: 'resource', statements: SERVICE_NAME_REWRITE_STATEMENTS },
               { context: 'datapoint', statements: [sessionIDAliasStatement('datapoint')] },
             ],
             log_statements: [
               { context: 'resource', statements: SERVICE_NAME_REWRITE_STATEMENTS },
-              { context: 'log', statements: NATIVE_LOG_NORMALIZE_STATEMENTS },
+              {
+                context: 'log',
+                statements: [
+                  ...NATIVE_LOG_NORMALIZE_STATEMENTS,
+                  ...(redactContent ? redactedNativeLogStatements(CANONICAL_SERVICE_NAME) : []),
+                ],
+              },
             ],
             trace_statements: [
               { context: 'resource', statements: SERVICE_NAME_REWRITE_STATEMENTS },
-              { context: 'span', statements: [sessionIDAliasStatement('span')] },
+              {
+                context: 'span',
+                statements: [
+                  sessionIDAliasStatement('span'),
+                  ...(redactContent ? redactedSpanStatements(CANONICAL_SERVICE_NAME) : []),
+                ],
+              },
+              ...(redactContent
+                ? [
+                    {
+                      context: 'spanevent',
+                      statements: redactedSpanEventStatements(CANONICAL_SERVICE_NAME),
+                    },
+                  ]
+                : []),
             ],
           },
           'transform/codex_transcript': {
-            error_mode: 'ignore',
+            error_mode: errorMode,
             log_statements: [
               {
                 context: 'log',
                 statements: [
                   ...TRANSCRIPT_NORMALIZE_STATEMENTS,
+                  ...GIT_REMOTE_CREDENTIAL_STATEMENTS,
                   ...codexIdentityStatements(identity),
+                  ...(redactContent ? redactedTranscriptStatements() : []),
                 ],
               },
             ],
@@ -194,7 +238,7 @@ export default defineIntegration({
         {
           path: meta.configPath,
           description: 'Point Codex native OTLP telemetry at noemata',
-          compute: (current) => computeCodexOtelConfigEdit(current, ctx.otlp),
+          compute: (current) => computeCodexOtelConfigEdit(current, ctx.otlp, redactContent),
         },
       ],
     };

@@ -27,7 +27,7 @@ const cases = [
   },
   {
     ref: '@frames/@codex/codex.templates.json#/expr/visible_thread_titles',
-    callers: ['@frames/@codex/codex.templates.json', '@frames/@codex/tabs/usage.templates.json'],
+    callers: ['@frames/@codex/codex.templates.json', '@frames/@codex/tabs/cost.templates.json'],
     source: 'session_titles',
     timerange: undefined,
   },

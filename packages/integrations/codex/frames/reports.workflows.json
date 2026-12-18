@@ -2,8 +2,9 @@
   "workflows": {
     "weekly_usage_report": {
       "title": "Weekly usage report",
-      "description": "Emits a weekly usage report per workspace with threads, completed turns, response tokens, aborts, and command failures, every Monday at 07:00.",
-      "guide": "Runs every Monday at 07:00 and emits one `noemata.report` log record for each workspace. Each thread active in the previous seven days counts toward its latest observed workspace (the turn context's working directory). A thread without a turn context counts under `unknown`. Each record states the workspace's active threads, completed turns, response tokens, aborted turns, and failed commands.\n\n**Reading the report.** Response tokens add the last-turn totals of token-count snapshots, with each cumulative snapshot counted once per thread. A thread that moved between workspaces counts only toward its latest workspace. A blank total means that the source for that count exported no records. Compare aborts and command failures with completed turns to judge whether a workspace's agents finish their work.",
+      "version": 2,
+      "description": "Emits one weekly report with the estimated cost, what changed, the most expensive turns, and cache misses, every Monday at 07:00.",
+      "guide": "Runs every Monday at 07:00 UTC over the previous seven days and emits one `noemata.report` log record for the deployment. The `report.cost_usd` attribute holds the cost. A week without cost emits no report.\n\n**Reading the report.** Each line covers one question:\n\n- **Cost** compares the week with the week before.\n- **Turns** gives the number of turns and their average cost.\n- **Largest changes** names the three models and the three users whose cost changed most.\n- **Most expensive turns** names the thread and the reasons for the cost.\n- **Cache misses** gives the extra cost of context that was sent again.\n\n**Limits.** Cost is an estimate from list prices and excludes models without a price. Turns and cache misses come from transcripts, so their cost can differ from the total.",
       "enabled": true,
       "schedule": {
         "every": {
@@ -11,26 +12,195 @@
             "on": "monday",
             "at": "07:00"
           }
-        }
+        },
+        "window": "7d"
       },
       "execute": {
         "steps": [
           {
             "@expr/query": {
-              "sql": "SELECT coalesce(nullif(context.WorkspacePath, ''), 'unknown') AS WorkspacePath, count() AS Threads, sum(tasks.TurnCount) AS TurnCount, sum(tokens.TokenCount) AS Tokens, sum(tasks.Aborts) AS Aborts, sum(commands.FailureCount) AS CommandFailureCount FROM (SELECT SessionId AS Session FROM transcripts WHERE SessionId != '' GROUP BY SessionId) AS sessions LEFT JOIN (SELECT SessionId AS Session, argMax(TurnCwd, Timestamp) AS WorkspacePath FROM turn_contexts GROUP BY SessionId) AS context USING (Session) LEFT JOIN (SELECT SessionId AS Session, CompletedTurnCount AS TurnCount, AbortedTurnCount AS Aborts FROM task_events GROUP BY SessionId) AS tasks USING (Session) LEFT JOIN (SELECT Session, sum(ResponseTokens) AS TokenCount FROM (SELECT SessionId AS Session, CumulativeTotalTokens AS Cumulative, max(LastTotalTokens) AS ResponseTokens FROM token_updates WHERE CumulativeTotalTokens IS NOT NULL GROUP BY SessionId, CumulativeTotalTokens) GROUP BY Session) AS tokens USING (Session) LEFT JOIN (SELECT SessionId AS Session, countIf(NOT CommandSuccess) AS FailureCount FROM command_executions GROUP BY SessionId) AS commands USING (Session) GROUP BY WorkspacePath",
-              "timerange": {
-                "transform": {
-                  "window": {
-                    "value": 7,
-                    "unit": "days"
-                  }
+              "from": {
+                "query": {
+                  "union_all": [
+                    {
+                      "query": {
+                        "from": {
+                          "query": {
+                            "from": {
+                              "@expr/use": {
+                                "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                                "params": {
+                                  "transform": {
+                                    "window": {
+                                      "value": 14,
+                                      "unit": "days"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "select": [
+                              {
+                                "as": {
+                                  "Name": "coalesce(nullif(Model, ''), 'unknown')",
+                                  "Now": "coalesce(sumIf(ResponseCostUsd, Timestamp >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY), 0)",
+                                  "Before": "coalesce(sumIf(ResponseCostUsd, NOT (Timestamp >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY)), 0)"
+                                }
+                              }
+                            ],
+                            "group_by": "Name"
+                          }
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "1",
+                              "Line": "concat('Cost: $', toDecimalString(sum(Now), 2), if(sum(Before) > 0, concat(', ', toString(round(abs(sum(Now) / sum(Before) - 1) * 100)), if(sum(Now) >= sum(Before), '% more', '% less'), ' than the week before ($', toDecimalString(sum(Before), 2), ').'), '.'))",
+                              "LineCostUsd": "CAST(sum(Now), 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": {
+                          "query": {
+                            "from": {
+                              "@expr/use": {
+                                "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                                "params": {
+                                  "transform": {
+                                    "window": {
+                                      "value": 14,
+                                      "unit": "days"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "select": [
+                              {
+                                "as": {
+                                  "Name": "coalesce(nullif(Model, ''), 'unknown')",
+                                  "Now": "coalesce(sumIf(ResponseCostUsd, Timestamp >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY), 0)",
+                                  "Before": "coalesce(sumIf(ResponseCostUsd, NOT (Timestamp >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY)), 0)"
+                                }
+                              }
+                            ],
+                            "group_by": "Name"
+                          }
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "3",
+                              "Line": "if(notEmpty(groupArray(Name)), concat('Largest changes by model: ', arrayStringConcat(arrayMap(item -> concat(item.1, if(item.2 >= item.3, ' +$', ' -$'), toDecimalString(abs(item.2 - item.3), 2)), arraySlice(arrayReverseSort(item -> abs(item.2 - item.3), groupArray((Name, Now, Before))), 1, 3)), ', '), '.'), '')",
+                              "LineCostUsd": "CAST(NULL, 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": {
+                          "query": {
+                            "from": {
+                              "@expr/use": {
+                                "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                                "params": {
+                                  "transform": {
+                                    "window": {
+                                      "value": 14,
+                                      "unit": "days"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "select": [
+                              {
+                                "as": {
+                                  "Name": "coalesce(nullif(UserEmail, ''), 'unknown')",
+                                  "Now": "coalesce(sumIf(ResponseCostUsd, Timestamp >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY), 0)",
+                                  "Before": "coalesce(sumIf(ResponseCostUsd, NOT (Timestamp >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY)), 0)"
+                                }
+                              }
+                            ],
+                            "group_by": "Name"
+                          }
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "4",
+                              "Line": "if(notEmpty(groupArray(Name)), concat('Largest changes by user: ', arrayStringConcat(arrayMap(item -> concat(item.1, if(item.2 >= item.3, ' +$', ' -$'), toDecimalString(abs(item.2 - item.3), 2)), arraySlice(arrayReverseSort(item -> abs(item.2 - item.3), groupArray((Name, Now, Before))), 1, 3)), ', '), '.'), '')",
+                              "LineCostUsd": "CAST(NULL, 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": {
+                          "@expr/use": "@frames/@codex/codex.templates.json#/expr/explained_turns"
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "2",
+                              "Line": "if(count() = 0, '', concat('Turns: ', toString(count()), ', ', concat('$', toDecimalString(avg(TurnCost), 2)), ' each.'))",
+                              "LineCostUsd": "CAST(NULL, 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": {
+                          "@expr/use": "@frames/@codex/codex.templates.json#/expr/explained_turns"
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "5",
+                              "Line": "if(count() = 0, '', concat('Most expensive turns: ', arrayStringConcat(arrayMap(turn -> concat(concat('$', toDecimalString(turn.1, 2)), ' in thread ', turn.2, if(turn.3 = '', '', concat(' (', turn.3, ')'))), arraySlice(arrayReverseSort(turn -> turn.1, groupArray((TurnCost, SessionId, TurnReasons))), 1, 3)), '; '), '.'))",
+                              "LineCostUsd": "CAST(NULL, 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": {
+                          "@expr/use": "@frames/@codex/codex.templates.json#/expr/cache_misses"
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "Position": "6",
+                              "Line": "if(count() = 0, '', concat('Cache misses: ', toString(count()), ' with ', concat('$', toDecimalString(sum(RebuildCost), 2)), ' of extra cost.'))",
+                              "LineCostUsd": "CAST(NULL, 'Nullable(Float64)')"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
                 }
               },
-              "settings": {
-                "clickhouse": {
-                  "join_use_nulls": 1
+              "select": [
+                {
+                  "as": {
+                    "ReportText": "arrayStringConcat(arrayMap(line -> line.2, arraySort(groupArrayIf((Position, Line), Line != ''))), '\\n')",
+                    "ReportCostUsd": "max(LineCostUsd)"
+                  }
                 }
-              }
+              ]
             }
           },
           {
@@ -38,12 +208,16 @@
               "log": {
                 "event_name": "noemata.report",
                 "severity": "info",
+                "where": "ReportCostUsd > 0",
                 "body": {
-                  "handlebars": "Weekly Codex usage for {{WorkspacePath}}: {{Threads}} active threads, {{TurnCount}} completed turns, {{Tokens}} observed response tokens, {{Aborts}} aborts, {{CommandFailureCount}} command failures. Each thread is assigned to its latest observed workspace. Missing sources remain unknown."
+                  "sql": "concat('Weekly Codex report\\n', ReportText)"
                 },
                 "attributes": {
                   "report.kind": {
                     "literal": "weekly_usage_report"
+                  },
+                  "report.cost_usd": {
+                    "sql": "toString(round(ReportCostUsd, 2))"
                   }
                 }
               }

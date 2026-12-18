@@ -48,22 +48,17 @@ describe('required source columns (ClickHouse integration)', () => {
     await client.close();
   });
 
-  function compile(sql: string | QueryNode, scalars: Record<string, string> = {}, fusion = false) {
+  function compile(sql: string | QueryNode, scalars: Record<string, string> = {}) {
     return compileView(
       typeof sql === 'string' ? clickhouseDialect.parseOrThrow(q.uncached, sql) : sql,
       buildView({
         tables: { samples: tableBinding({ table, where: 'Time > 0', scalars }) },
       }),
-      { fusion },
     );
   }
 
-  async function run(
-    sql: string | QueryNode,
-    scalars: Record<string, string> = {},
-    fusion = false,
-  ) {
-    const query = compile(sql, scalars, fusion);
+  async function run(sql: string | QueryNode, scalars: Record<string, string> = {}) {
+    const query = compile(sql, scalars);
     const result = await client.query({
       query: `${query.sql} SETTINGS output_format_json_quote_64bit_integers = 0`,
       query_params: query.parameters,
@@ -96,35 +91,31 @@ describe('required source columns (ClickHouse integration)', () => {
     ]);
   });
 
-  it.each([false, true])(
-    'retains window inputs and promoted aggregate dependencies with fusion=%s',
-    async (fusion) => {
-      const query = compileView(
-        clickhouseDialect.parseOrThrow(q.uncached, 'SELECT Total, PreviousTotal FROM samples'),
-        buildView({
-          tables: {
-            samples: tableBinding({
-              table,
-              relation: { query: `SELECT Host, Time, Value FROM ${table}` },
-              where: 'Time > 0',
-              scalars: {
-                Total: 'sum(Value)',
-                Prev: 'lagInFrame(toNullable(Value)) OVER (PARTITION BY Host ORDER BY Time)',
-                PreviousTotal: 'sum(ifNull(Prev, 0))',
-              },
-            }),
-          },
-        }),
-        { fusion },
-      );
-      const response = await client.query({
-        query: `${query.sql} SETTINGS output_format_json_quote_64bit_integers = 0`,
-        query_params: query.parameters,
-        format: 'JSONEachRow',
-      });
-      expect(await response.json()).toEqual([{ Total: 12, PreviousTotal: 5 }]);
-    },
-  );
+  it('retains window inputs and promoted aggregate dependencies', async () => {
+    const query = compileView(
+      clickhouseDialect.parseOrThrow(q.uncached, 'SELECT Total, PreviousTotal FROM samples'),
+      buildView({
+        tables: {
+          samples: tableBinding({
+            table,
+            relation: { query: `SELECT Host, Time, Value FROM ${table}` },
+            where: 'Time > 0',
+            scalars: {
+              Total: 'sum(Value)',
+              Prev: 'lagInFrame(toNullable(Value)) OVER (PARTITION BY Host ORDER BY Time)',
+              PreviousTotal: 'sum(ifNull(Prev, 0))',
+            },
+          }),
+        },
+      }),
+    );
+    const response = await client.query({
+      query: `${query.sql} SETTINGS output_format_json_quote_64bit_integers = 0`,
+      query_params: query.parameters,
+      format: 'JSONEachRow',
+    });
+    expect(await response.json()).toEqual([{ Total: 12, PreviousTotal: 5 }]);
+  });
 
   it('includes free lambda references without projecting lambda parameters', async () => {
     expect(

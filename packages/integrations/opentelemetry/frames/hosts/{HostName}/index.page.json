@@ -22,6 +22,10 @@
       "processes": {
         "title": "Processes",
         "@block/use": "@frames/@opentelemetry/hosts/{HostName}/tabs/processes.templates.json#/block/body"
+      },
+      "profile": {
+        "title": "Profile",
+        "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/body"
       }
     }
   },
@@ -67,17 +71,30 @@
                   "cases": {
                     "all": {
                       "@block/tabs": {
-                        "children": ["overview", "memory", "disk", "network", "processes"]
+                        "children": [
+                          "overview",
+                          "memory",
+                          "disk",
+                          "network",
+                          "processes",
+                          "profile"
+                        ]
                       }
                     },
                     "network": {
-                      "@block/tabs": { "children": ["overview", "memory", "disk", "network"] }
+                      "@block/tabs": {
+                        "children": ["overview", "memory", "disk", "network", "profile"]
+                      }
                     },
                     "processes": {
-                      "@block/tabs": { "children": ["overview", "memory", "disk", "processes"] }
+                      "@block/tabs": {
+                        "children": ["overview", "memory", "disk", "processes", "profile"]
+                      }
                     }
                   },
-                  "default": { "@block/tabs": { "children": ["overview", "memory", "disk"] } }
+                  "default": {
+                    "@block/tabs": { "children": ["overview", "memory", "disk", "profile"] }
+                  }
                 }
               }
             }

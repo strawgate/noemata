@@ -136,6 +136,7 @@ data:
               - set(resource.attributes["cloud.account.id"], "${env:CLOUD_ACCOUNT_ID}") where resource.attributes["cloud.account.id"] == nil and "${env:CLOUD_ACCOUNT_ID}" != ""
         log_statements: *cluster_identity
         metric_statements: *cluster_identity
+        profile_statements: *cluster_identity
     exporters:
       clickhouse:
         endpoint: tcp://clickhouse:9000?compress=lz4
@@ -183,6 +184,14 @@ data:
             - k8s_attributes
             - transform/cluster_identity
             - transform/split_frontend_web
+          exporters: [clickhouse]
+        # Profiles from the eBPF profiler DaemonSet (profiler.yaml), which
+        # sets the Kubernetes identity and `service.name` on the node. The
+        # pipeline needs the `service.profilesSupport` feature gate in the
+        # container arguments.
+        profiles:
+          receivers: [otlp]
+          processors: [transform/cluster_identity]
           exporters: [clickhouse]
 ---
 apiVersion: v1
@@ -261,7 +270,7 @@ spec:
                 echo 'Waiting for ClickHouse…'
                 sleep 2
               done
-              for table in otel_logs otel_traces otel_metrics_sum otel_metrics_gauge otel_metrics_histogram otel_metrics_exponential_histogram otel_metrics_summary; do
+              for table in otel_logs otel_traces otel_metrics_sum otel_metrics_gauge otel_metrics_histogram otel_metrics_exponential_histogram otel_metrics_summary otel_profiles; do
                 until [ "$(clickhouse-client --host clickhouse --query "EXISTS TABLE default.$table" 2>/dev/null)" = 1 ]; do
                   echo "Waiting for the default.$table table…"
                   sleep 2
@@ -269,8 +278,12 @@ spec:
               done
       containers:
         - name: otel-collector
-          image: otel/opentelemetry-collector-contrib:0.160.0
-          args: ['--config', '/etc/otelcol/config.yaml']
+          # Keep the release equal to the profiler's in profiler.yaml:
+          # the OTLP receiver rejects profiles of another development version.
+          image: otel/opentelemetry-collector-contrib:0.166.0
+          args:
+            - --config=/etc/otelcol/config.yaml
+            - --feature-gates=+service.profilesSupport
           # Read by transform/cluster_identity in the config above. The
           # overlays set the cluster name; a cloud overlay also sets the cloud
           # attributes.

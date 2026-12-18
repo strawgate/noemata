@@ -663,6 +663,8 @@ a recommendation with the server's own wording.
 
 ### 7.7 `@claude_code`
 
+This table is the original proposal. The shipped rules are listed in [the pack README](../packages/integrations/claude_code/frames/README.md#detection-rules-detectorsworkflowsjson).
+
 No vendor ships default Claude Code alerts (the published community rules are
 three cost thresholds and a cardinality guard), so this pack's defaults are a
 differentiator. `AppVersion` rides every event and span; on metrics it needs
@@ -723,6 +725,8 @@ Recommendations:
 | `version_include_flags_off` | new    | threshold | `AppVersion` present on events but absent on metrics. Action: set `OTEL_METRICS_INCLUDE_VERSION=true`. Weekly.                                                              | on · recommend |                                 |
 
 ### 7.8 `@codex`
+
+This table is the original proposal. The shipped rules are listed in [the pack README](../packages/integrations/codex/frames/README.md#detection-rules-detectorsworkflowsjson).
 
 | Rule                          | Status | Variant   | Condition                                                                                                                          | Default        | Needs                           |
 | ----------------------------- | ------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------------------------------- |

@@ -3,21 +3,14 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { testInterning } from '@noemata/sql/testing/test_interning.ts';
 import { clickhouseDialect } from '@noemata/clickhouse-sql/dialect.ts';
 import { frameDocumentKind } from '@noemata/frames/shared/document/frame_document_kind.ts';
-import {
-  NARROWS_EVERY_COLUMN,
-  unroutedInstance,
-} from '@noemata/frames/shared/testing/compile_view.ts';
+import { unroutedInstance } from '@noemata/frames/shared/testing/compile_view.ts';
 import { FrameViews } from '@noemata/frames/shared/testing/frame_views.ts';
 import { UNSCOPED } from '@noemata/frames/shared/view/model/view_scope.ts';
 import { renderCompiledQuery } from '@noemata/sql/compile/compiled_query.ts';
 import { q, type QueryRenderContext } from '@noemata/sql/query_node.ts';
-import { ViewCompiler } from '@noemata/frames/shared/db/view_compiler.ts';
 import { MergedDocument } from '@noemata/frames/shared/document/merged_document.ts';
 import { createTestClient } from '../testing/test_client.ts';
-import {
-  CLICKHOUSE_COMPILER_DRIVER,
-  CLICKHOUSE_COMPILER,
-} from '../testing/clickhouse_compiler_driver.ts';
+import { CLICKHOUSE_COMPILER } from '../testing/clickhouse_compiler_driver.ts';
 import type { ClickHouseClientLike } from './clickhouse_client_like.ts';
 import { clickhouseViewDialect } from './query_compiler/lower_measures.ts';
 
@@ -97,19 +90,12 @@ it.for([
         ]),
     ).view(document);
     const instance = unroutedInstance(view.parameterize(UNSCOPED));
-    const fusedCompiler = new ViewCompiler(CLICKHOUSE_COMPILER_DRIVER, NARROWS_EVERY_COLUMN, {
-      fusion: true,
-    });
-    async function run(sql: string, context: QueryRenderContext = {}, fusion = false) {
+    async function run(sql: string, context: QueryRenderContext = {}) {
       const query = renderCompiledQuery(
-        (fusion ? fusedCompiler : CLICKHOUSE_COMPILER).compile(
-          instance,
-          clickhouseDialect.parseOrThrow(q.uncached, sql),
-          {
-            timerange: { start: Date.UTC(2026, 0, 1), end: Date.UTC(2026, 0, 1, 0, 1) },
-            ...context,
-          },
-        ),
+        CLICKHOUSE_COMPILER.compile(instance, clickhouseDialect.parseOrThrow(q.uncached, sql), {
+          timerange: { start: Date.UTC(2026, 0, 1), end: Date.UTC(2026, 0, 1, 0, 1) },
+          ...context,
+        }),
         clickhouseDialect,
       );
       const result = await client.query({
@@ -123,54 +109,32 @@ it.for([
         rows: await result.json(),
       };
     }
-    const [
-      total,
-      buckets,
-      joined,
-      sortedTotal,
-      sortedRate,
-      directJoin,
-      qualified,
-      withClause,
-      fusedTotal,
-      fusedRate,
-      fusedEligible,
-    ] = await Promise.all([
-      run('SELECT ProcessCpuSeconds, ProcessCpuCores FROM server_metrics'),
-      run(
-        'SELECT toUnixTimestamp(_time_bucket) AS bucket, ProcessCpuSeconds, ProcessCpuCores FROM server_metrics GROUP BY _time_bucket ORDER BY _time_bucket',
-        { resolution: 'high', interval: { value: 30, unit: 'seconds' }, timezone: 'UTC' },
-      ),
-      run(
-        "SELECT peak.Host, peak.Peak FROM (SELECT Host, ProcessCpuSeconds AS Peak FROM server_metrics GROUP BY Host) AS peak LEFT JOIN (SELECT 'server' AS Host) AS limits ON peak.Host = limits.Host",
-      ),
-      run(
-        'SELECT Host, ProcessCpuSeconds AS cpu FROM server_metrics GROUP BY Host ORDER BY cpu DESC',
-      ),
-      run(
-        'SELECT Host, ProcessCpuCores AS cpu FROM server_metrics GROUP BY Host ORDER BY cpu DESC',
-      ),
-      run(
-        'SELECT Host, sum(ProfileEvent_OSCPUVirtualTimeMicroseconds) / 1e6 AS cpu FROM server_metrics CROSS JOIN (SELECT 1 AS marker) AS other GROUP BY Host',
-      ),
-      run(
-        'SELECT s.ProfileEvent_OSCPUVirtualTimeMicroseconds / 1e6 AS cpu FROM server_metrics AS s ORDER BY s.event_time',
-      ),
-      run(
-        'WITH 1 AS flag SELECT Host, sum(ProfileEvent_OSCPUVirtualTimeMicroseconds) / 1e6 AS cpu FROM server_metrics WHERE flag = 1 GROUP BY Host ORDER BY cpu',
-      ),
-      run(
-        'SELECT Host, ProcessCpuSeconds AS cpu FROM server_metrics GROUP BY Host ORDER BY cpu DESC',
-        {},
-        true,
-      ),
-      run(
-        'SELECT Host, ProcessCpuCores AS cpu FROM server_metrics GROUP BY Host ORDER BY cpu DESC',
-        {},
-        true,
-      ),
-      run('SELECT ProcessCpuSeconds, ProcessCpuCores FROM server_metrics', {}, true),
-    ]);
+    const [total, buckets, joined, sortedTotal, sortedRate, directJoin, qualified, withClause] =
+      await Promise.all([
+        run('SELECT ProcessCpuSeconds, ProcessCpuCores FROM server_metrics'),
+        run(
+          'SELECT toUnixTimestamp(_time_bucket) AS bucket, ProcessCpuSeconds, ProcessCpuCores FROM server_metrics GROUP BY _time_bucket ORDER BY _time_bucket',
+          { resolution: 'high', interval: { value: 30, unit: 'seconds' }, timezone: 'UTC' },
+        ),
+        run(
+          "SELECT peak.Host, peak.Peak FROM (SELECT Host, ProcessCpuSeconds AS Peak FROM server_metrics GROUP BY Host) AS peak LEFT JOIN (SELECT 'server' AS Host) AS limits ON peak.Host = limits.Host",
+        ),
+        run(
+          'SELECT Host, ProcessCpuSeconds AS cpu FROM server_metrics GROUP BY Host ORDER BY cpu DESC',
+        ),
+        run(
+          'SELECT Host, ProcessCpuCores AS cpu FROM server_metrics GROUP BY Host ORDER BY cpu DESC',
+        ),
+        run(
+          'SELECT Host, sum(ProfileEvent_OSCPUVirtualTimeMicroseconds) / 1e6 AS cpu FROM server_metrics CROSS JOIN (SELECT 1 AS marker) AS other GROUP BY Host',
+        ),
+        run(
+          'SELECT s.ProfileEvent_OSCPUVirtualTimeMicroseconds / 1e6 AS cpu FROM server_metrics AS s ORDER BY s.event_time',
+        ),
+        run(
+          'WITH 1 AS flag SELECT Host, sum(ProfileEvent_OSCPUVirtualTimeMicroseconds) / 1e6 AS cpu FROM server_metrics WHERE flag = 1 GROUP BY Host ORDER BY cpu',
+        ),
+      ]);
     const results = {
       total,
       buckets,
@@ -180,9 +144,6 @@ it.for([
       directJoin,
       qualified,
       withClause,
-      fusedTotal,
-      fusedRate,
-      fusedEligible,
     };
     expect(
       Object.fromEntries(
@@ -197,9 +158,6 @@ it.for([
       directJoin: true,
       qualified: true,
       withClause: true,
-      fusedTotal: true,
-      fusedRate: true,
-      fusedEligible: false,
     });
     expect(
       Object.fromEntries(Object.entries(results).map(([name, result]) => [name, result.rows])),
@@ -215,9 +173,6 @@ it.for([
       directJoin: [{ Host: 'server', cpu: 5 }],
       qualified: [{ cpu: 2 }, { cpu: 3 }],
       withClause: [{ Host: 'server', cpu: 5 }],
-      fusedTotal: [{ Host: 'server', cpu: 5 }],
-      fusedRate: [{ Host: 'server', cpu: 0.1 }],
-      fusedEligible: [{ ProcessCpuSeconds: 5, ProcessCpuCores: 0.1 }],
     });
   },
 );

@@ -5,7 +5,7 @@ import { expandInvocations } from '../testing/expand_invocations.ts';
 import { absoluteTemplate } from '../testing/slot_templates.ts';
 import type { QueryExpressionNode } from '../query_node.ts';
 import { CyclicScalarDependencyError } from './compile_errors.ts';
-import { classifyTableScalars, PreparedTableScalars } from './table_scalars.ts';
+import { classifyTableScalars, PreparedScalar, PreparedTableScalars } from './table_scalars.ts';
 import type { TableScalar } from './table_scalars.ts';
 import { splitScope } from './narrowing.ts';
 import { structuralDialect } from './test_dialect.ts';
@@ -27,6 +27,14 @@ const scalar = (body: QueryExpressionNode, flags: Partial<TableScalar> = {}): Ta
   internal: false,
   ...flags,
 });
+
+function prepare(definitions: ReadonlyMap<string, TableScalar>): PreparedTableScalars {
+  const prepared = new Map<string, PreparedScalar>();
+  for (const [name, input] of definitions) {
+    prepared.set(name, new PreparedScalar(input, structuralDialect));
+  }
+  return new PreparedTableScalars(q.cached, 't', prepared, structuralDialect);
+}
 
 const classify = (scalars: Record<string, TableScalar>) => {
   const { scalars: rows, aggregates } = classifyTableScalars(
@@ -395,7 +403,7 @@ describe('PreparedTableScalars', () => {
       ['Ratio', scalar(plus(q.uncached.ident('Reading'), q.uncached.number(1)))],
       ['Fixed', scalar(sum(q.uncached.ident('Other')))],
     ]);
-    const prepared = new PreparedTableScalars(q.cached, 't', definitions, structuralDialect);
+    const prepared = prepare(definitions);
     const overrides = new Map([['Reading', scalar(sum(q.uncached.ident('Value')))]]);
     const result = prepared.withScalars(overrides);
     expect(result).toEqual(
@@ -418,7 +426,7 @@ describe('PreparedTableScalars', () => {
     const definitions = new Map([
       ['Ratio', scalar(plus(q.uncached.ident('Reading'), q.uncached.number(1)))],
     ]);
-    const prepared = new PreparedTableScalars(q.cached, 't', definitions, structuralDialect);
+    const prepared = prepare(definitions);
     const overrides = new Map([['Reading', scalar(sum(q.uncached.ident('Value')))]]);
     expect(prepared.withScalars(overrides)).toEqual(
       classifyTableScalars(
@@ -446,7 +454,7 @@ describe('PreparedTableScalars', () => {
         ),
       ],
     ]);
-    const prepared = new PreparedTableScalars(q.cached, 't', definitions, structuralDialect);
+    const prepared = prepare(definitions);
     const overrides = new Map([
       ['Series', scalar(q.uncached.ident('Hash'), { determines: [q.uncached.ident('Host')] })],
     ]);
@@ -469,7 +477,7 @@ test('classifies the supplied graph when an override breaks a cycle in the defin
     ['TimestampAlias', scalar(q.uncached.ident('_ts'))],
     ['Fixed', scalar(q.uncached.ident('Value'))],
   ]);
-  const prepared = new PreparedTableScalars(q.cached, 't', definitions, structuralDialect);
+  const prepared = prepare(definitions);
   const overrides = new Map([['_ts', scalar(q.uncached.ident('PhysicalTimestamp'))]]);
   expect(prepared.withScalars(overrides)).toEqual(
     classifyTableScalars(q.cached, 't', new Map([...definitions, ...overrides]), structuralDialect),
@@ -489,7 +497,7 @@ test('preserves a closed window when a separate context scalar changes', () => {
       ),
     ],
   ]);
-  const prepared = new PreparedTableScalars(q.cached, 't', definitions, structuralDialect);
+  const prepared = prepare(definitions);
   const base = prepared.result;
   expect(
     prepared
@@ -510,7 +518,7 @@ test('recomputes whole-partition metadata after an indirect determinant changes'
       }),
     ],
   ]);
-  const prepared = new PreparedTableScalars(q.cached, 't', definitions, structuralDialect);
+  const prepared = prepare(definitions);
   const base = prepared.result;
   const overrides = new Map([['Identity', scalar(q.uncached.ident('Host'))]]);
   const result = prepared.withScalars(overrides);

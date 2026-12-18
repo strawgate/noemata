@@ -122,6 +122,14 @@
                     "text": "Explore tools"
                   }
                 }
+              },
+              {
+                "@block/link": {
+                  "route": {
+                    "route": "@codex/users",
+                    "text": "Explore users"
+                  }
+                }
               }
             ]
           }

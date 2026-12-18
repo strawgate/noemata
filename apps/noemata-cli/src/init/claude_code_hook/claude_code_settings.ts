@@ -4,8 +4,7 @@ import { parseIntegrationSettings, type SettingsOwner } from '../../integrations
 
 /**
  * The project's validated Claude Code settings, or `undefined` when the
- * project does not list the integration. For the CLI's own readers of those
- * settings: the frame-validation hook and the redaction warning.
+ * project does not list the integration. Read by the frame-validation hook.
  */
 export function readClaudeCodeSettings(
   integrations: ProjectIntegrationsConfig | undefined,

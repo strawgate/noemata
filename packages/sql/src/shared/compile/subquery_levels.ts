@@ -20,7 +20,7 @@ import {
   QueryCTENode,
 } from '../query_node.ts';
 import { SELECT_STAR } from '../query_literals.ts';
-import { NodeKinds } from '../node_kinds.ts';
+import { ENTERED_NODE_KINDS, NodeKinds } from '../node_kinds.ts';
 import { visitLevel, type LevelVisitor } from '../level_frames.ts';
 import { NodeRead } from '../node_read.ts';
 import type { QueryNodeVisitor } from '../query_node_visitor.ts';
@@ -98,6 +98,15 @@ export function mapSubqueryLevels(
   options: SubqueryLevels,
   templates: NodeContext,
 ): QueryLevelNode {
+  // A derived table or a WITH entry can contain a SELECT without a subquery expression.
+  if (
+    level.kind === 'select' &&
+    level.body.with === undefined &&
+    (level.body.from === undefined || (level.body.from.kinds & NodeKinds.level) === 0) &&
+    (level.kinds & (NodeKinds.subquery | ENTERED_NODE_KINDS)) === 0
+  ) {
+    return level;
+  }
   const mapper = new SubqueryLevelMapper(options);
   const context = templates.withScoping(options.dialect.scoping);
   return level.kind === 'select'

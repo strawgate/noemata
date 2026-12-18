@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { ClickHouseDialect } from '@noemata/clickhouse-sql/dialect.ts';
 import { testInterning } from '@noemata/sql/testing/test_interning.ts';
 import { testDialect } from '@noemata/test-dialect/dialect.ts';
+import { NodeContext } from '@noemata/sql/node_context.ts';
 import { q } from '@noemata/sql/query_node.ts';
 import { withEntry } from '@noemata/sql/compile/view_spec.ts';
 import {
@@ -129,6 +131,53 @@ describe('buildViewSpec', () => {
     expect(second.scalars).toBe(first.scalars);
     expect(second.aggregates).toBe(first.aggregates);
   });
+});
+
+it('shares expression reads across tables and resolves self-references under each name', () => {
+  const shared = scalarNodeOf({ title: 'Adjusted', expression: 'Value + 1' });
+  const total = scalarNodeOf({ title: 'Total', expression: 'sum(x)' });
+  const row = scalarNodeOf({ title: 'Row', expression: 'x' });
+  const body = shared.input.body;
+  const visits = vi.spyOn(NodeContext.prototype, 'each');
+  const first = prepareScalars(
+    testInterning.cached,
+    'first',
+    new Map([['Value', shared]]),
+    testDialect,
+    undefined,
+  );
+  const walks = () => visits.mock.calls.filter(([node]) => node === body).length;
+  const initial = walks();
+  const second = prepareScalars(
+    testInterning.cached,
+    'second',
+    new Map([
+      ['Value', total],
+      ['Adjusted', shared],
+    ]),
+    testDialect,
+    undefined,
+  );
+  expect(initial).toBeGreaterThan(0);
+  expect(walks()).toBe(initial);
+  visits.mockRestore();
+
+  expect({
+    self: [...first.result.scalars.keys()],
+    aggregate: [...second.result.aggregates.keys()],
+    overridden: [...second.withScalars(new Map([['Value', row.input]])).scalars.keys()],
+  }).toEqual({
+    self: ['Value'],
+    aggregate: ['Value', 'Adjusted'],
+    overridden: ['Value', 'Adjusted'],
+  });
+});
+
+it('keeps the original scalar analysis when another dialect prepares the same node', () => {
+  const scalar = scalarNodeOf({ title: 'Total', expression: 'sum(x)' });
+  const original = scalar.prepare(testDialect);
+  expect(scalar.prepare(new ClickHouseDialect())).not.toBe(original);
+  expect(scalar.prepare(testDialect)).toBe(original);
 });
 
 it('reclassifies an edited scalar and its readers over the classification it extends', () => {

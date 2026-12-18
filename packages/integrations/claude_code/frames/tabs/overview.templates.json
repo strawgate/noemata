@@ -8,7 +8,7 @@
               "totals": {
                 "@expr/paired_query": {
                   "from": "metrics_sum",
-                  "select": ["Cost", "Tokens", "CacheWriteShare"],
+                  "select": ["Cost", "UserCount"],
                   "resolution": "low",
                   "background": {
                     "timerange": {
@@ -19,10 +19,12 @@
                   }
                 }
               },
-              "session_totals": {
+              "turn_totals": {
                 "@expr/paired_query": {
-                  "from": "metrics_sum",
-                  "select": ["ActiveSessionCount"],
+                  "from": "llm_requests",
+                  "select": {
+                    "CostPerTurn": "sum(ApiCost) / nullif(uniqExactIf((SessionId, PromptId), PromptId != ''), 0)"
+                  },
                   "resolution": "low",
                   "background": {
                     "timerange": {
@@ -32,88 +34,80 @@
                     }
                   }
                 }
+              },
+              "miss_totals": {
+                "@expr/query": {
+                  "from": {
+                    "@expr/use": "@frames/@claude_code/claude_code.templates.json#/expr/cache_misses"
+                  },
+                  "select": [
+                    {
+                      "as": {
+                        "MissCost": "sum(RebuildCost)",
+                        "MissCount": "toUInt32(count())"
+                      }
+                    }
+                  ]
+                }
               }
             },
             "@block/grid": {
-              "cols": 12,
+              "cols": 4,
               "default_rows": 1,
               "items": [
                 {
-                  "cols": 3,
-                  "rows": 1,
                   "@block/stat": {
                     "id": "stat_cost",
                     "title": "Cost",
+                    "from": "totals",
+                    "value": "Cost",
                     "format": {
                       "currency": "USD"
                     },
-                    "from": "totals",
-                    "value": "Cost",
                     "series": {
                       "mark": "bar"
-                    }
+                    },
+                    "polarity": "neutral"
                   }
                 },
                 {
-                  "cols": 3,
-                  "rows": 1,
                   "@block/stat": {
-                    "id": "stat_tokens",
-                    "title": "Tokens",
+                    "id": "stat_cost_per_turn",
+                    "title": "Cost per turn",
+                    "from": "turn_totals",
+                    "value": "CostPerTurn",
                     "format": {
-                      "number": {
-                        "compact": true
-                      }
+                      "currency": "USD"
                     },
-                    "from": "totals",
-                    "value": "Tokens",
-                    "series": {
-                      "mark": "bar"
-                    }
+                    "polarity": "negative",
+                    "description": "Total request cost divided by the number of prompts that caused those requests."
                   }
                 },
                 {
-                  "cols": 3,
-                  "rows": 2,
-                  "@block/use": {
-                    "ref": "@frames/@claude_code/tabs/overview.templates.json#/block/punch_card",
-                    "id": "punch_card"
-                  }
-                },
-                {
-                  "cols": 3,
-                  "rows": 2,
-                  "@block/use": {
-                    "ref": "@frames/@claude_code/tabs/overview.templates.json#/block/daily_tokens",
-                    "id": "daily_tokens"
-                  }
-                },
-                {
-                  "cols": 3,
-                  "rows": 1,
                   "@block/stat": {
-                    "id": "stat_cache_write_share",
-                    "title": "Cache-write share",
-                    "format": "percent",
-                    "from": "totals",
-                    "value": "CacheWriteShare",
-                    "series": {
-                      "mark": "bar"
+                    "id": "stat_cache_misses",
+                    "title": "Cache misses",
+                    "from": "miss_totals",
+                    "value": "MissCost",
+                    "format": {
+                      "currency": "USD"
                     },
-                    "polarity": "negative"
+                    "label": {
+                      "@expr/handlebars": "{{miss_totals.MissCount}} misses"
+                    },
+                    "description": "Extra cost of resending context after the prompt cache expires or changes. The Cost tab lists the causes."
                   }
                 },
                 {
-                  "cols": 3,
-                  "rows": 1,
                   "@block/stat": {
-                    "id": "stat_active_sessions",
-                    "title": "Active sessions",
+                    "id": "stat_active_users",
+                    "title": "Active users",
+                    "from": "totals",
+                    "value": "UserCount",
                     "format": {
                       "number": {}
                     },
-                    "from": "session_totals",
-                    "value": "ActiveSessionCount",
+                    "polarity": "neutral",
                     "series": {
                       "mark": "bar"
                     }
@@ -141,7 +135,9 @@
             },
             "@block/case": {
               "lookup": {
-                "from": { "@expr/get": "cost_view" },
+                "from": {
+                  "@expr/get": "cost_view"
+                },
                 "cases": {
                   "Treemap": {
                     "@block/treemap": {
@@ -157,13 +153,24 @@
                       "group": "ModelLabel",
                       "value": "Cost",
                       "scales": {
-                        "color": { "share": "model" },
-                        "value": { "format": { "currency": "USD" } }
+                        "color": {
+                          "share": "model"
+                        },
+                        "value": {
+                          "format": {
+                            "currency": "USD"
+                          }
+                        }
                       },
                       "title": "Cost by model",
-                      "description": "Spend over the window, area by model — the same measure as the bars, with time collapsed. Switch to the Usage tab for other breakdowns.",
+                      "description": "Cost over the selected window, grouped by model. The Cost tab has additional breakdowns.",
                       "aside": {
-                        "@block/switch": { "cost_view": { "Bars": "Bars", "Treemap": "Treemap" } }
+                        "@block/switch": {
+                          "cost_view": {
+                            "Bars": "Bars",
+                            "Treemap": "Treemap"
+                          }
+                        }
                       }
                     }
                   }
@@ -183,13 +190,25 @@
                       "y": "Cost",
                       "color": "ModelLabel",
                       "scales": {
-                        "y": { "label": "Cost", "format": { "currency": "USD" } },
-                        "color": { "share": "model" }
+                        "y": {
+                          "label": "Cost",
+                          "format": {
+                            "currency": "USD"
+                          }
+                        },
+                        "color": {
+                          "share": "model"
+                        }
                       },
                       "title": "Cost by model",
-                      "description": "Spend over time, stacked by model. Switch to the Usage tab for other breakdowns.",
+                      "description": "Cost over time, stacked by model. The Cost tab has additional breakdowns.",
                       "aside": {
-                        "@block/switch": { "cost_view": { "Bars": "Bars", "Treemap": "Treemap" } }
+                        "@block/switch": {
+                          "cost_view": {
+                            "Bars": "Bars",
+                            "Treemap": "Treemap"
+                          }
+                        }
                       }
                     }
                   }
@@ -216,7 +235,9 @@
             },
             "@block/case": {
               "lookup": {
-                "from": { "@expr/get": "tokens_view" },
+                "from": {
+                  "@expr/get": "tokens_view"
+                },
                 "cases": {
                   "Treemap": {
                     "@block/treemap": {
@@ -230,11 +251,24 @@
                       },
                       "group": "TokenType",
                       "value": "Tokens",
-                      "scales": { "value": { "format": { "number": { "compact": true } } } },
+                      "scales": {
+                        "value": {
+                          "format": {
+                            "number": {
+                              "compact": true
+                            }
+                          }
+                        }
+                      },
                       "title": "Tokens by type",
                       "description": "Share of tokens over the window, time collapsed. Cache reads dominate a healthy session — they are ~10× cheaper than fresh input.",
                       "aside": {
-                        "@block/switch": { "tokens_view": { "Bars": "Bars", "Treemap": "Treemap" } }
+                        "@block/switch": {
+                          "tokens_view": {
+                            "Bars": "Bars",
+                            "Treemap": "Treemap"
+                          }
+                        }
                       }
                     }
                   }
@@ -253,12 +287,24 @@
                       "y": "Tokens",
                       "color": "TokenType",
                       "scales": {
-                        "y": { "label": "Tokens", "format": { "number": { "compact": true } } }
+                        "y": {
+                          "label": "Tokens",
+                          "format": {
+                            "number": {
+                              "compact": true
+                            }
+                          }
+                        }
                       },
                       "title": "Tokens by type",
                       "description": "Cache reads dominate a healthy session — they are ~10× cheaper than fresh input.",
                       "aside": {
-                        "@block/switch": { "tokens_view": { "Bars": "Bars", "Treemap": "Treemap" } }
+                        "@block/switch": {
+                          "tokens_view": {
+                            "Bars": "Bars",
+                            "Treemap": "Treemap"
+                          }
+                        }
                       }
                     }
                   }
@@ -275,7 +321,10 @@
               {
                 "@block/use": {
                   "ref": "@frames/@core/detections.templates.json#/block/frame_rail",
-                  "params": { "frame": "@claude_code", "compact": true },
+                  "params": {
+                    "frame": "@claude_code",
+                    "compact": true
+                  },
                   "id": "overview_rail"
                 }
               },
@@ -283,6 +332,12 @@
                 "@block/use": {
                   "ref": "@frames/@claude_code/tabs/overview.templates.json#/block/kpis",
                   "id": "overview_kpis"
+                }
+              },
+              {
+                "@block/use": {
+                  "ref": "@frames/@claude_code/tabs/overview.templates.json#/block/cost_change",
+                  "id": "cost_change"
                 }
               },
               {
@@ -331,119 +386,6 @@
                 }
               }
             ]
-          }
-        }
-      },
-      "punch_card": {
-        "reference": {
-          "@block/context": {
-            "timerange": {
-              "from": {
-                "value": -7,
-                "unit": "days"
-              }
-            },
-            "block": {
-              "@block/plot": {
-                "calendar": {
-                  "id": "rhythm_punch_card",
-                  "from": {
-                    "@expr/query": {
-                      "from": "metrics_sum",
-                      "select": [
-                        {
-                          "as": {
-                            "dow": "toDayOfWeek(TimeUnix)",
-                            "hour_block": "intDiv(toHour(TimeUnix), 4) * 4"
-                          }
-                        },
-                        "Tokens"
-                      ],
-                      "group_by": ["dow", "hour_block"]
-                    }
-                  },
-                  "x": "dow",
-                  "y": "hour_block",
-                  "color": "Tokens",
-                  "interval": "day",
-                  "scales": {
-                    "x": {
-                      "label": "",
-                      "domain": [1, 2, 3, 4, 5, 6, 7],
-                      "format": {
-                        "day": "narrow"
-                      }
-                    },
-                    "y": {
-                      "label": "",
-                      "domain": [0, 4, 8, 12, 16, 20]
-                    },
-                    "color": {
-                      "unknown": "var(--chakra-colors-bg-muted)"
-                    }
-                  },
-                  "title": "Tokens by time of day (UTC) · last week",
-                  "description": "Last 7 days regardless of the picker: weekday columns and 4-hour rows, in UTC. The window spans 8 calendar days, so today's weekday column also holds the matching part of the same weekday a week ago."
-                }
-              }
-            }
-          }
-        }
-      },
-      "daily_tokens": {
-        "reference": {
-          "@block/context": {
-            "timerange": {
-              "from": {
-                "value": -7,
-                "unit": "days"
-              }
-            },
-            "block": {
-              "@block/plot": {
-                "calendar": {
-                  "id": "rhythm_daily_calendar",
-                  "from": {
-                    "@expr/query": {
-                      "from": "metrics_sum",
-                      "select": [
-                        {
-                          "as": {
-                            "dow": "toDayOfWeek(TimeUnix)",
-                            "lane": "0"
-                          }
-                        },
-                        "Tokens"
-                      ],
-                      "group_by": ["dow", "lane"]
-                    }
-                  },
-                  "x": "dow",
-                  "y": "lane",
-                  "color": "Tokens",
-                  "interval": "day",
-                  "aspect_ratio": 1,
-                  "scales": {
-                    "x": {
-                      "label": "",
-                      "domain": [1, 2, 3, 4, 5, 6, 7],
-                      "format": {
-                        "day": "narrow"
-                      }
-                    },
-                    "y": {
-                      "label": "",
-                      "axis": false
-                    },
-                    "color": {
-                      "unknown": "var(--chakra-colors-bg-muted)"
-                    }
-                  },
-                  "title": "Daily tokens (UTC) · last week",
-                  "description": "Last 7 days, the retention window, regardless of the picker. One square per weekday, with days in UTC. Today's square also holds the matching part of the same weekday a week ago."
-                }
-              }
-            }
           }
         }
       },
@@ -525,6 +467,282 @@
               "title": "API errors",
               "description": "Failed calls and exhausted retry chains, by status. This is a count, never a rate — single digits per week is normal, so a bar at all is the signal."
             }
+          }
+        }
+      },
+      "cost_change": {
+        "reference": {
+          "@block/grid": {
+            "cols": 2,
+            "default_rows": 3,
+            "items": [
+              {
+                "@block/table": {
+                  "id": "cost_factors",
+                  "compact": true,
+                  "from": {
+                    "@expr/query": {
+                      "from": {
+                        "query": {
+                          "from": {
+                            "query": {
+                              "from": "llm_requests",
+                              "select": [
+                                {
+                                  "as": {
+                                    "PeriodCost": "sum(ApiCost)",
+                                    "PeriodTurns": "uniqExactIf((SessionId, PromptId), PromptId != '')",
+                                    "PeriodRequests": "count()"
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          "as": "now",
+                          "cross_join": {
+                            "from": {
+                              "query": {
+                                "from": "llm_requests",
+                                "select": [
+                                  {
+                                    "as": {
+                                      "PeriodCost": "sum(ApiCost)",
+                                      "PeriodTurns": "uniqExactIf((SessionId, PromptId), PromptId != '')",
+                                      "PeriodRequests": "count()"
+                                    }
+                                  }
+                                ],
+                                "timerange": {
+                                  "transform": {
+                                    "shift": "previous_period"
+                                  }
+                                }
+                              }
+                            },
+                            "as": "before"
+                          },
+                          "with": {
+                            "Weight": {
+                              "cse": "if(now.PeriodCost = before.PeriodCost, now.PeriodCost, (now.PeriodCost - before.PeriodCost) / log(now.PeriodCost / before.PeriodCost))"
+                            }
+                          },
+                          "where": "now.PeriodCost > 0 AND before.PeriodCost > 0 AND now.PeriodTurns > 0 AND before.PeriodTurns > 0 AND now.PeriodRequests > 0 AND before.PeriodRequests > 0",
+                          "select": [
+                            {
+                              "as": {
+                                "Factor": "arrayJoin([(1, 'Turns', before.PeriodTurns / 1, now.PeriodTurns / 1), (2, 'Requests per turn', before.PeriodRequests / before.PeriodTurns, now.PeriodRequests / now.PeriodTurns), (3, 'Cost per request', before.PeriodCost / before.PeriodRequests, now.PeriodCost / now.PeriodRequests), (4, 'Total', before.PeriodCost, now.PeriodCost)])",
+                                "CostEffect": "if(Factor.1 = 4, Factor.4 - Factor.3, Weight * log(Factor.4 / Factor.3))"
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "select": [
+                        {
+                          "as": {
+                            "FactorOrder": "Factor.1",
+                            "FactorName": "Factor.2",
+                            "Before": "multiIf(FactorOrder = 1, toString(round(Factor.3)), FactorOrder = 2, toString(round(Factor.3, 1)), concat('$', toString(round(Factor.3, if(FactorOrder = 3, 3, 2)))))",
+                            "Now": "multiIf(FactorOrder = 1, toString(round(Factor.4)), FactorOrder = 2, toString(round(Factor.4, 1)), concat('$', toString(round(Factor.4, if(FactorOrder = 3, 3, 2)))))",
+                            "RelativeChange": "Factor.4 / Factor.3 - 1"
+                          }
+                        },
+                        "CostEffect"
+                      ],
+                      "order_by": {
+                        "by": {
+                          "FactorOrder": "asc"
+                        }
+                      }
+                    }
+                  },
+                  "empty": "Choose a comparison period with usage.",
+                  "columns": [
+                    {
+                      "title": "Factor",
+                      "value": "FactorName"
+                    },
+                    {
+                      "title": "Before",
+                      "value": "Before"
+                    },
+                    {
+                      "title": "Now",
+                      "value": "Now"
+                    },
+                    {
+                      "title": "Change",
+                      "value": "RelativeChange",
+                      "format": "percent"
+                    },
+                    {
+                      "title": "Effect on cost",
+                      "value": "CostEffect",
+                      "format": {
+                        "currency": "USD"
+                      }
+                    }
+                  ],
+                  "title": "Why cost changed",
+                  "description": "Cost is turns × requests per turn × cost per request. The three factor effects sum to the total change. Cost comes from `api_request` events."
+                }
+              },
+              {
+                "@block/context": {
+                  "extend": {
+                    "change_by": {
+                      "@expr/local_state": {
+                        "key": "cost_change_by",
+                        "schema": {
+                          "type": "string",
+                          "enum": ["Model", "User", "Repository"]
+                        },
+                        "defaults": "Model"
+                      }
+                    }
+                  },
+                  "@block/table": {
+                    "id": "cost_contributors",
+                    "compact": true,
+                    "from": {
+                      "@expr/query": {
+                        "from": {
+                          "query": {
+                            "union_all": [
+                              {
+                                "query": {
+                                  "from": "llm_requests",
+                                  "select": [
+                                    {
+                                      "as": {
+                                        "Contributor": {
+                                          "@expr/case": {
+                                            "lookup": {
+                                              "from": {
+                                                "@expr/get": "change_by"
+                                              },
+                                              "cases": {
+                                                "User": "coalesce(nullif(UserEmail, ''), 'unknown')",
+                                                "Repository": "RepositoryLabel"
+                                              },
+                                              "default": "coalesce(nullif(ModelFamily, ''), 'unknown')"
+                                            }
+                                          }
+                                        },
+                                        "BeforeCost": "toFloat64(0)",
+                                        "NowCost": "sum(ApiCost)"
+                                      }
+                                    }
+                                  ],
+                                  "group_by": "Contributor"
+                                }
+                              },
+                              {
+                                "query": {
+                                  "from": "llm_requests",
+                                  "select": [
+                                    {
+                                      "as": {
+                                        "Contributor": {
+                                          "@expr/case": {
+                                            "lookup": {
+                                              "from": {
+                                                "@expr/get": "change_by"
+                                              },
+                                              "cases": {
+                                                "User": "coalesce(nullif(UserEmail, ''), 'unknown')",
+                                                "Repository": "RepositoryLabel"
+                                              },
+                                              "default": "coalesce(nullif(ModelFamily, ''), 'unknown')"
+                                            }
+                                          }
+                                        },
+                                        "BeforeCost": "sum(ApiCost)",
+                                        "NowCost": "toFloat64(0)"
+                                      }
+                                    }
+                                  ],
+                                  "group_by": "Contributor",
+                                  "timerange": {
+                                    "transform": {
+                                      "shift": "previous_period"
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        "select": [
+                          "Contributor",
+                          {
+                            "as": {
+                              "CostBefore": "sum(BeforeCost)",
+                              "CostNow": "sum(NowCost)",
+                              "CostChange": "CostNow - CostBefore",
+                              "ChangeSize": "abs(CostNow - CostBefore)"
+                            }
+                          }
+                        ],
+                        "group_by": "Contributor",
+                        "order_by": {
+                          "by": {
+                            "ChangeSize": "desc"
+                          }
+                        },
+                        "limit": 50
+                      }
+                    },
+                    "empty": "No cost in either period.",
+                    "overflow": {
+                      "pagination": {
+                        "page_size": {
+                          "@expr/state": 5
+                        }
+                      }
+                    },
+                    "columns": [
+                      {
+                        "title": "Name",
+                        "value": "Contributor"
+                      },
+                      {
+                        "title": "Before",
+                        "value": "CostBefore",
+                        "format": {
+                          "currency": "USD"
+                        }
+                      },
+                      {
+                        "title": "Now",
+                        "value": "CostNow",
+                        "format": {
+                          "currency": "USD"
+                        }
+                      },
+                      {
+                        "title": "Change",
+                        "value": "CostChange",
+                        "format": {
+                          "currency": "USD"
+                        }
+                      }
+                    ],
+                    "title": "What changed most",
+                    "description": "Current and comparison-period cost, ordered by the size of the change.",
+                    "aside": {
+                      "@block/switch": {
+                        "change_by": {
+                          "Model": "Model",
+                          "User": "User",
+                          "Repository": "Repository"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
           }
         }
       }

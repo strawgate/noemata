@@ -3,20 +3,24 @@ import { useLocation } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 import { useSidePanelHandle } from '../../side_panel/use_side_panel_handle.ts';
 import type { PanelOpenState } from '../../side_panel/side_panel_types.ts';
+import type { Shortcut } from '../../command/command_types.ts';
 import { routePathOf } from './use_current_route_path.ts';
 
 const STORAGE_KEY = 'noemata:nav-bar:state';
 
+/** Toggles the rail. ⌘B belongs to the debug panel, so the rail takes the neighbouring ⌘\\. */
+export const NAV_BAR_TOGGLE_SHORTCUT: Shortcut = { key: '\\', meta: true };
+
 /**
  * The rail's expanded/collapsed state, persisted per browser and shared across
- * tabs and hook instances — the rail's own logo toggles it, and the rail reads
- * it to size itself. It is the same persisted open/closed handle the side
- * panels use, so the rail starts collapsed and follows the same storage
- * convention.
+ * tabs and hook instances — `NavBarToggleButton` toggles it, and the rail
+ * reads it to size itself. It is the same persisted open/closed
+ * handle the side panels use, so the rail starts collapsed and follows the
+ * same storage convention.
  *
  * Visiting the home page on a wide viewport auto-expands it: home offers only
  * its recents, so the rail beside it is what makes the workspace reachable
- * from there. This only fires once per arrival — the logo still toggles it
+ * from there. This only fires once per arrival — the button still toggles it
  * normally afterward, including on home itself, without this effect
  * immediately reopening a manual close.
  */

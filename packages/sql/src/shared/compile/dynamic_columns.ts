@@ -1,3 +1,4 @@
+import { ENTERED_NODE_KINDS, NodeKinds } from '../node_kinds.ts';
 import { NodeRead } from '../node_read.ts';
 import type { QueryNode } from '../query_node.ts';
 import type { QueryParser } from '../query_parser.ts';
@@ -76,6 +77,9 @@ function readSelectsDynamicColumnsWithin(
   environment: NodeContext,
   dialect: { readonly parser: QueryParser; readonly catalogs: QueryCatalogs },
 ): boolean {
+  if ((read.kinds & (NodeKinds.selectStar | NodeKinds.functionCall | ENTERED_NODE_KINDS)) === 0) {
+    return false;
+  }
   return (
     selectsDynamicColumnsItself(read, dialect.parser, dialect.catalogs) ||
     someLevelChild(read, environment, readSelectsDynamicColumnsWithin, dialect)

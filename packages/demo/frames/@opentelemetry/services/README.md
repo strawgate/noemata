@@ -31,7 +31,9 @@ that pull weight, via `@block/use` of
 `services/{ServiceName}/backend.templates.json` — e.g. ad keeps Runtime
 (its JVM scenario panels stacked above the generic runtime), payment
 keeps Runtime for the Node event-loop and V8 heap, currency drops
-Runtime entirely (C++, no runtime metrics). Overview links into the
+Runtime entirely (C++, no runtime metrics). Every concrete page keeps the
+Profile tab (`tabs/profile.templates.json#/block/body`), and its frame imports
+`profiles` from `@opentelemetry/views/profiles`. Overview links into the
 listings (`All orders →`); `?tab=` deep links to a dropped tab fall
 back to Overview.
 

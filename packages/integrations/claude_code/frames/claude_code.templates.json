@@ -1,32 +1,472 @@
 {
   "templates": {
+    "expressions": {
+      "request_sequence": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "query": {
+                  "from": "request_events",
+                  "where": "SessionId != '' AND (EventName = 'compaction' OR IsConversationRequest OR QuerySource = 'compact')",
+                  "timerange": {
+                    "transform": {
+                      "expand": {
+                        "value": 3,
+                        "unit": "days"
+                      }
+                    }
+                  },
+                  "select": [
+                    "Timestamp",
+                    "EventSequence",
+                    "EventName",
+                    "SessionId",
+                    "InstallationId",
+                    "UserEmail",
+                    "OrganizationId",
+                    "Entrypoint",
+                    "AppVersion",
+                    "PromptId",
+                    "RequestId",
+                    "AgentId",
+                    "QuerySource",
+                    "RequestClass",
+                    "IsConversationRequest",
+                    "Model",
+                    "ModelFamily",
+                    "Effort",
+                    "DurationMs",
+                    "ApiCost",
+                    "PromptTokens",
+                    "ApiCacheReadTokens",
+                    "ApiCacheCreationTokens",
+                    "ApiCacheWrite1hTokens",
+                    "PromptWriteWeight",
+                    "CacheReadPriceRatio",
+                    "InputTokenPrice",
+                    {
+                      "as": {
+                        "ReportedOutcome": "LogAttributes['cache_outcome']",
+                        "ReportedMissCause": "LogAttributes['cache_miss_cause']",
+                        "Trigger": "LogAttributes['trigger']"
+                      }
+                    }
+                  ]
+                }
+              },
+              "select": [
+                "*",
+                {
+                  "as": {
+                    "Previous": "maxIf((Timestamp, EventSequence, PromptTokens, Model), IsConversationRequest) OVER (PARTITION BY SessionId, AgentId ORDER BY Timestamp, EventSequence ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)",
+                    "LastCompactionAt": "maxIf(Timestamp, EventName = 'compaction') OVER (PARTITION BY SessionId, AgentId ORDER BY Timestamp, EventSequence ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)",
+                    "CompactionIndex": "toUInt32(countIf(EventName = 'compaction') OVER (PARTITION BY SessionId, AgentId ORDER BY Timestamp, EventSequence ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW))",
+                    "PreviousCacheLifetimeSeconds": "if(argMaxIf(coalesce(ApiCacheWrite1hTokens, 0) = 0, (Timestamp, EventSequence), IsConversationRequest AND coalesce(ApiCacheCreationTokens, 0) > 0) OVER (PARTITION BY SessionId, AgentId ORDER BY Timestamp, EventSequence ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 300, 3600)",
+                    "CacheLifetimeSeconds": "if(argMaxIf(coalesce(ApiCacheWrite1hTokens, 0) = 0, (Timestamp, EventSequence), IsConversationRequest AND coalesce(ApiCacheCreationTokens, 0) > 0) OVER (PARTITION BY SessionId, AgentId ORDER BY Timestamp, EventSequence ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW), 300, 3600)"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "conversation_requests": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "@expr/use": "#/expr/request_sequence"
+              },
+              "with": {
+                "HasPrevious": {
+                  "cse": "Previous.3 > 0"
+                },
+                "IdleBeforeSeconds": {
+                  "cse": "if(HasPrevious, greatest(dateDiff('millisecond', Previous.1, Timestamp) - coalesce(DurationMs, 0), 0) / 1000, NULL)"
+                },
+                "LostTokens": {
+                  "cse": "least(Previous.3, PromptTokens) - coalesce(ApiCacheReadTokens, 0)"
+                }
+              },
+              "where": "IsConversationRequest AND Timestamp >= fromUnixTimestamp64Milli(_time_start) AND Timestamp < fromUnixTimestamp64Milli(_time_end)",
+              "select": [
+                "Timestamp",
+                "SessionId",
+                "InstallationId",
+                "UserEmail",
+                "OrganizationId",
+                "Entrypoint",
+                "AppVersion",
+                "PromptId",
+                "RequestId",
+                "AgentId",
+                "RequestClass",
+                "Model",
+                "ModelFamily",
+                "Effort",
+                "ApiCost",
+                "PromptTokens",
+                "InputTokenPrice",
+                "CacheReadPriceRatio",
+                "IdleBeforeSeconds",
+                {
+                  "as": {
+                    "CacheOutcome": "multiIf(NOT HasPrevious, 'first', LostTokens < 2000 OR LostTokens <= 0.05 * least(Previous.3, PromptTokens), 'hit', LastCompactionAt > Previous.1, 'compacted', 'miss')",
+                    "CacheMissCause": "multiIf(CacheOutcome != 'miss', '', ReportedMissCause != '', ReportedMissCause, IdleBeforeSeconds >= PreviousCacheLifetimeSeconds, if(PreviousCacheLifetimeSeconds = 300, 'ttl_expired_5m', 'ttl_expired_1h'), Model != Previous.4, 'model_changed', 'unknown')",
+                    "RebuiltTokens": "if(CacheOutcome = 'miss', LostTokens, 0)",
+                    "RebuildCost": "if(CacheOutcome = 'miss', RebuiltTokens * InputTokenPrice * (PromptWriteWeight / nullif(PromptTokens - coalesce(ApiCacheReadTokens, 0), 0) - CacheReadPriceRatio), 0)"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "cache_misses": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "@expr/use": "#/expr/conversation_requests"
+              },
+              "where": "CacheOutcome = 'miss'",
+              "select": ["*"]
+            }
+          }
+        }
+      },
+      "turns": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "query": {
+                  "from": {
+                    "query": {
+                      "from": "llm_requests",
+                      "where": "SessionId != '' AND PromptId != ''",
+                      "timerange": {
+                        "transform": {
+                          "expand": {
+                            "value": 3,
+                            "unit": "days"
+                          }
+                        }
+                      },
+                      "select": [
+                        "SessionId",
+                        "PromptId",
+                        {
+                          "as": {
+                            "TurnInstallationId": "any(InstallationId)",
+                            "TurnUserEmail": "any(UserEmail)",
+                            "TurnOrganizationId": "any(OrganizationId)",
+                            "TurnEntrypoint": "any(Entrypoint)",
+                            "TurnAppVersion": "any(AppVersion)",
+                            "TurnStart": "min(Timestamp - toIntervalMillisecond(toUInt64(coalesce(DurationMs, 0))))",
+                            "TurnEnd": "max(Timestamp)",
+                            "LastMainRequestAt": "maxIf(Timestamp, RequestClass = 'main')",
+                            "TurnModel": "argMinIf(ModelFamily, Timestamp, RequestClass = 'main')",
+                            "TurnEffort": "argMinIf(Effort, Timestamp, RequestClass = 'main')",
+                            "ModelFamilies": "arraySort(groupUniqArray(ModelFamily))",
+                            "TurnRequestCount": "toUInt32(count())",
+                            "MainRequestCount": "toUInt32(countIf(RequestClass = 'main'))",
+                            "SubagentCount": "toUInt32(uniqExactIf(AgentId, RequestClass = 'agent' AND AgentId != ''))",
+                            "TurnPeakContextTokens": "maxIf(PromptTokens, RequestClass = 'main')",
+                            "TurnCost": "sum(ApiCost)",
+                            "SubagentCost": "coalesce(sumIf(ApiCost, RequestClass = 'agent'), 0)",
+                            "InputCost": "coalesce(sum(ApiInputCost), 0)",
+                            "CacheWriteCost": "coalesce(sum(ApiCacheWriteCost), 0)",
+                            "CacheReadCost": "coalesce(sum(ApiCacheReadCost), 0)",
+                            "OutputCost": "coalesce(sum(ApiOutputCost), 0)",
+                            "UnsplitCost": "coalesce(sumIf(ApiCost, InputTokenPrice IS NULL), 0)"
+                          }
+                        }
+                      ],
+                      "group_by": ["SessionId", "PromptId"]
+                    }
+                  },
+                  "select": [
+                    "*",
+                    {
+                      "as": {
+                        "PreviousMainRequestAt": "max(LastMainRequestAt) OVER (PARTITION BY SessionId ORDER BY TurnStart, PromptId ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)"
+                      }
+                    }
+                  ]
+                }
+              },
+              "where": "TurnStart >= fromUnixTimestamp64Milli(_time_start) AND TurnStart < fromUnixTimestamp64Milli(_time_end)",
+              "select": [
+                "SessionId",
+                "PromptId",
+                "TurnStart",
+                "TurnEnd",
+                "TurnModel",
+                "TurnEffort",
+                "ModelFamilies",
+                "TurnRequestCount",
+                "MainRequestCount",
+                "SubagentCount",
+                "TurnPeakContextTokens",
+                "TurnCost",
+                "SubagentCost",
+                "InputCost",
+                "CacheWriteCost",
+                "CacheReadCost",
+                "OutputCost",
+                "UnsplitCost",
+                {
+                  "as": {
+                    "InstallationId": "TurnInstallationId",
+                    "UserEmail": "TurnUserEmail",
+                    "OrganizationId": "TurnOrganizationId",
+                    "Entrypoint": "TurnEntrypoint",
+                    "AppVersion": "TurnAppVersion",
+                    "IdleBeforeSeconds": "if(toUnixTimestamp(PreviousMainRequestAt) = 0 OR PreviousMainRequestAt > TurnStart, NULL, dateDiff('millisecond', PreviousMainRequestAt, TurnStart) / 1000)"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "compaction_costs": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "query": {
+                  "from": {
+                    "query": {
+                      "from": {
+                        "@expr/use": "#/expr/request_sequence"
+                      },
+                      "select": [
+                        "SessionId",
+                        "AgentId",
+                        "CompactionIndex",
+                        {
+                          "as": {
+                            "InstallationId": "any(InstallationId)",
+                            "UserEmail": "any(UserEmail)",
+                            "OrganizationId": "any(OrganizationId)",
+                            "Entrypoint": "any(Entrypoint)",
+                            "AppVersion": "any(AppVersion)",
+                            "CompactedAt": "maxIf(Timestamp, EventName = 'compaction')",
+                            "CompactionTrigger": "anyIf(Trigger, EventName = 'compaction')",
+                            "LaterRequestCount": "toUInt32(countIf(IsConversationRequest))",
+                            "FirstRequest": "argMinIf((Timestamp, PromptTokens, coalesce(ApiCacheReadTokens, 0), PromptWriteWeight, CacheReadPriceRatio, InputTokenPrice), (Timestamp, EventSequence), IsConversationRequest)",
+                            "LastRequest": "argMaxIf((Timestamp, PromptTokens, CacheLifetimeSeconds), (Timestamp, EventSequence), IsConversationRequest)",
+                            "CompactRequestCost": "coalesce(sumIf(ApiCost, QuerySource = 'compact'), 0)"
+                          }
+                        }
+                      ],
+                      "group_by": ["SessionId", "AgentId", "CompactionIndex"]
+                    }
+                  },
+                  "select": [
+                    "*",
+                    {
+                      "as": {
+                        "RequestBefore": "lagInFrame(LastRequest) OVER (PARTITION BY SessionId, AgentId ORDER BY CompactionIndex ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)",
+                        "SummaryCost": "coalesce(lagInFrame(CompactRequestCost) OVER (PARTITION BY SessionId, AgentId ORDER BY CompactionIndex ROWS BETWEEN 1 PRECEDING AND CURRENT ROW), 0)"
+                      }
+                    }
+                  ]
+                }
+              },
+              "where": "CompactedAt >= fromUnixTimestamp64Milli(_time_start) AND CompactedAt < fromUnixTimestamp64Milli(_time_end)",
+              "select": [
+                "SessionId",
+                "AgentId",
+                "InstallationId",
+                "UserEmail",
+                "OrganizationId",
+                "Entrypoint",
+                "AppVersion",
+                "CompactedAt",
+                "CompactionTrigger",
+                "LaterRequestCount",
+                "SummaryCost",
+                {
+                  "as": {
+                    "ContextBeforeTokens": "nullif(RequestBefore.2, 0)",
+                    "ContextAfterTokens": "if(LaterRequestCount = 0, NULL, FirstRequest.2)",
+                    "CacheHadExpired": "LaterRequestCount > 0 AND RequestBefore.2 > 0 AND dateDiff('second', RequestBefore.1, FirstRequest.1) >= RequestBefore.3",
+                    "RebuildCost": "coalesce(FirstRequest.6 * (FirstRequest.4 - FirstRequest.5 * (FirstRequest.2 - FirstRequest.3)), 0)",
+                    "AvoidedRebuildCost": "if(CacheHadExpired, coalesce(RequestBefore.2 * FirstRequest.6 * (if(RequestBefore.3 = 300, 1.25, 2) - FirstRequest.5), 0), 0)",
+                    "SavingPerRequest": "if(LaterRequestCount = 0 OR RequestBefore.2 = 0, NULL, greatest(toInt64(RequestBefore.2) - toInt64(FirstRequest.2), 0) * FirstRequest.5 * FirstRequest.6)",
+                    "BreakEvenRequestCount": "ceil(greatest(SummaryCost + RebuildCost - AvoidedRebuildCost, 0) / nullif(SavingPerRequest, 0))",
+                    "NetSaving": "coalesce(SavingPerRequest * LaterRequestCount, 0) + AvoidedRebuildCost - SummaryCost - RebuildCost"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "explained_turns": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "@expr/use": "#/expr/turns"
+              },
+              "where": "TurnCost > 0",
+              "select": [
+                "*",
+                {
+                  "as": {
+                    "TurnReasons": "arrayStringConcat(arrayFilter(reason -> reason != '', [if(TurnRequestCount >= 50, concat(toString(TurnRequestCount), ' requests'), ''), if(SubagentCost >= 0.25 * TurnCost AND SubagentCount > 0, concat(toString(SubagentCount), if(SubagentCount = 1, ' subagent', ' subagents')), ''), if(IdleBeforeSeconds >= 3600 AND InputCost + CacheWriteCost >= 0.4 * TurnCost, concat('cache rebuilt after ', toString(round(IdleBeforeSeconds / 3600)), 'h idle'), ''), if(OutputCost >= 0.4 * TurnCost, 'large output', ''), if(TurnPeakContextTokens >= 200000, concat(toString(round(TurnPeakContextTokens / 1000)), 'K context'), '')]), ' · ')"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "extension_uses": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "query": {
+                  "union_all": [
+                    {
+                      "query": {
+                        "from": "plugin_loads",
+                        "where": "PluginName != ''",
+                        "select": [
+                          "Timestamp",
+                          "UserEmail",
+                          {
+                            "as": {
+                              "ExtensionKind": "'plugin'",
+                              "ExtensionName": "PluginName"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": "hook_registrations",
+                        "where": "HookName != ''",
+                        "select": [
+                          "Timestamp",
+                          "UserEmail",
+                          {
+                            "as": {
+                              "ExtensionKind": "'hook'",
+                              "ExtensionName": "HookName"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": "skill_activations",
+                        "where": "SkillName != ''",
+                        "select": [
+                          "Timestamp",
+                          "UserEmail",
+                          {
+                            "as": {
+                              "ExtensionKind": "'skill'",
+                              "ExtensionName": "SkillName"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "query": {
+                        "from": "subagent_runs",
+                        "where": "AgentName != ''",
+                        "select": [
+                          "Timestamp",
+                          "UserEmail",
+                          {
+                            "as": {
+                              "ExtensionKind": "'agent'",
+                              "ExtensionName": "AgentName"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              "select": [
+                {
+                  "as": {
+                    "_ts": "Timestamp"
+                  }
+                },
+                "UserEmail",
+                "ExtensionKind",
+                "ExtensionName"
+              ]
+            }
+          }
+        }
+      }
+    },
     "blocks": {
       "via_badge": {
         "reference": {
           "@block/case": {
             "lookup": {
-              "from": { "@expr/get": "Via" },
+              "from": {
+                "@expr/get": "Via"
+              },
               "cases": {
                 "cli": {
-                  "@block/badge": { "color": "default", "title": "CLI", "variant": "outline" }
+                  "@block/badge": {
+                    "color": "default",
+                    "title": "CLI",
+                    "variant": "outline"
+                  }
                 },
                 "claude-desktop": {
-                  "@block/badge": { "color": "info", "title": "desktop", "variant": "outline" }
+                  "@block/badge": {
+                    "color": "info",
+                    "title": "desktop",
+                    "variant": "outline"
+                  }
                 },
                 "claude-vscode": {
-                  "@block/badge": { "color": "info", "title": "vscode", "variant": "outline" }
+                  "@block/badge": {
+                    "color": "info",
+                    "title": "vscode",
+                    "variant": "outline"
+                  }
                 },
                 "sdk-ts": {
-                  "@block/badge": { "color": "warning", "title": "SDK", "variant": "outline" }
+                  "@block/badge": {
+                    "color": "warning",
+                    "title": "SDK",
+                    "variant": "outline"
+                  }
                 },
                 "sdk-cli": {
-                  "@block/badge": { "color": "warning", "title": "SDK", "variant": "outline" }
+                  "@block/badge": {
+                    "color": "warning",
+                    "title": "SDK",
+                    "variant": "outline"
+                  }
                 }
               },
               "default": {
                 "@block/badge": {
                   "color": "muted",
-                  "title": { "@expr/handlebars": "{{Via}}" },
+                  "title": {
+                    "@expr/handlebars": "{{Via}}"
+                  },
                   "variant": "outline"
                 }
               }
@@ -38,14 +478,24 @@
         "reference": {
           "@block/case": {
             "lookup": {
-              "from": { "@expr/get": "IsMcp" },
+              "from": {
+                "@expr/get": "IsMcp"
+              },
               "cases": {
                 "true": {
-                  "@block/badge": { "color": "info", "title": "MCP", "variant": "outline" }
+                  "@block/badge": {
+                    "color": "info",
+                    "title": "MCP",
+                    "variant": "outline"
+                  }
                 }
               },
               "default": {
-                "@block/badge": { "color": "muted", "title": "built-in", "variant": "outline" }
+                "@block/badge": {
+                  "color": "muted",
+                  "title": "built-in",
+                  "variant": "outline"
+                }
               }
             }
           }
@@ -55,17 +505,31 @@
         "reference": {
           "@block/case": {
             "lookup": {
-              "from": { "@expr/get": "Outcome" },
+              "from": {
+                "@expr/get": "Outcome"
+              },
               "cases": {
                 "PR": {
-                  "@block/badge": { "color": "success", "title": "PR", "variant": "outline" }
+                  "@block/badge": {
+                    "color": "success",
+                    "title": "PR",
+                    "variant": "outline"
+                  }
                 },
                 "commits": {
-                  "@block/badge": { "color": "info", "title": "commits", "variant": "outline" }
+                  "@block/badge": {
+                    "color": "info",
+                    "title": "commits",
+                    "variant": "outline"
+                  }
                 }
               },
               "default": {
-                "@block/badge": { "color": "muted", "title": "—", "variant": "outline" }
+                "@block/badge": {
+                  "color": "muted",
+                  "title": "—",
+                  "variant": "outline"
+                }
               }
             }
           }
@@ -101,7 +565,7 @@
                   "@block/kv": {
                     "from": {
                       "@expr/unbound_query": {
-                        "from": "transcripts",
+                        "from": "sessions",
                         "select": [
                           "SessionId",
                           "SessionLabel",
@@ -112,7 +576,7 @@
                               "Via": "SessionEntrypoint"
                             }
                           },
-                          "MessageCount",
+                          "TranscriptMessageCount",
                           "LastActive",
                           "OpenSeconds"
                         ],
@@ -120,7 +584,7 @@
                         "group_by": "SessionId"
                       }
                     },
-                    "empty": "No transcript records for this session — it may have aged out of the retention window, or this event carries no session id.",
+                    "empty": "No records for this session in the window: it may have aged out of retention, or this event carries no session ID.",
                     "chrome": false,
                     "sections": [
                       {
@@ -160,7 +624,7 @@
                           },
                           {
                             "title": "Messages",
-                            "value": "MessageCount",
+                            "value": "TranscriptMessageCount",
                             "format": {
                               "number": {
                                 "compact": true
@@ -267,7 +731,7 @@
               },
               "from": {
                 "query": {
-                  "from": "transcripts",
+                  "from": "sessions",
                   "select": ["SessionId", "LastActive"],
                   "group_by": "SessionId",
                   "order_by": {
@@ -281,8 +745,13 @@
                 "details": {
                   "from": {
                     "@expr/query": {
-                      "from": "transcripts",
-                      "select": ["SessionId", "SessionLabel", "MessageCount", "SessionBranch"],
+                      "from": "sessions",
+                      "select": [
+                        "SessionId",
+                        "SessionLabel",
+                        "TranscriptMessageCount",
+                        "SessionBranch"
+                      ],
                       "where": "SessionId IN (SELECT SessionId FROM visible)",
                       "group_by": "SessionId"
                     }
@@ -326,7 +795,7 @@
                 },
                 {
                   "title": "Messages",
-                  "value": "MessageCount",
+                  "value": "TranscriptMessageCount",
                   "format": {
                     "number": {
                       "compact": true
@@ -359,19 +828,26 @@
                 }
               ],
               "title": "Sessions",
-              "description": "Sessions with transcript activity in the window. Titles and usage metrics load after the rows. Select a row to open the session page.",
+              "description": "Sessions with a prompt, API request, or transcript record in the window. Branch and Messages come from transcripts and are blank for a session whose transcript was not collected. Titles also come from transcripts, and `redact_content` removes them; a session without one shows its ID. Select a row to open the session page.",
               "aside": {
                 "@block/case": {
                   "lookup": {
-                    "from": { "@expr/get": "link_to_all" },
+                    "from": {
+                      "@expr/get": "link_to_all"
+                    },
                     "cases": {
                       "true": {
                         "@block/link": {
-                          "route": { "route": "@claude_code/sessions", "text": "All sessions" }
+                          "route": {
+                            "route": "@claude_code/sessions",
+                            "text": "All sessions"
+                          }
                         }
                       }
                     },
-                    "default": { "@block/fragment": null }
+                    "default": {
+                      "@block/fragment": null
+                    }
                   }
                 }
               },
@@ -535,24 +1011,58 @@
                         "select": {
                           "@expr/case": {
                             "lookup": {
-                              "from": { "@expr/get": "tool_calls_by" },
+                              "from": {
+                                "@expr/get": "tool_calls_by"
+                              },
                               "cases": {
                                 "By MCP server": [
-                                  { "as": { "CallCount": "ToolCallCount" } },
-                                  { "as": { "Key": "if(IsMcpTool, McpServerName, 'built-in')" } }
+                                  {
+                                    "as": {
+                                      "CallCount": "ToolCallCount"
+                                    }
+                                  },
+                                  {
+                                    "as": {
+                                      "Key": "if(IsMcpTool, McpServerName, 'built-in')"
+                                    }
+                                  }
                                 ],
                                 "By entrypoint": [
-                                  { "as": { "CallCount": "ToolCallCount" } },
-                                  { "as": { "Key": "EntrypointLabel" } }
+                                  {
+                                    "as": {
+                                      "CallCount": "ToolCallCount"
+                                    }
+                                  },
+                                  {
+                                    "as": {
+                                      "Key": "EntrypointLabel"
+                                    }
+                                  }
                                 ],
                                 "None": [
-                                  { "as": { "CallCount": "ToolCallCount" } },
-                                  { "as": { "Key": "'all calls'" } }
+                                  {
+                                    "as": {
+                                      "CallCount": "ToolCallCount"
+                                    }
+                                  },
+                                  {
+                                    "as": {
+                                      "Key": "'all calls'"
+                                    }
+                                  }
                                 ]
                               },
                               "default": [
-                                { "as": { "CallCount": "ToolCallCount" } },
-                                { "as": { "Key": "if(IsMcpTool, 'MCP', 'built-in')" } }
+                                {
+                                  "as": {
+                                    "CallCount": "ToolCallCount"
+                                  }
+                                },
+                                {
+                                  "as": {
+                                    "Key": "if(IsMcpTool, 'MCP', 'built-in')"
+                                  }
+                                }
                               ]
                             }
                           }
@@ -560,8 +1070,12 @@
                         "group_by": {
                           "@expr/case": {
                             "lookup": {
-                              "from": { "@expr/get": "tool_calls_by" },
-                              "cases": { "None": "" },
+                              "from": {
+                                "@expr/get": "tool_calls_by"
+                              },
+                              "cases": {
+                                "None": ""
+                              },
                               "default": "Key"
                             }
                           }
@@ -606,15 +1120,22 @@
                         {
                           "@block/case": {
                             "lookup": {
-                              "from": { "@expr/get": "link_to_all" },
+                              "from": {
+                                "@expr/get": "link_to_all"
+                              },
                               "cases": {
                                 "true": {
                                   "@block/link": {
-                                    "route": { "route": "@claude_code/tools", "text": "All tools" }
+                                    "route": {
+                                      "route": "@claude_code/tools",
+                                      "text": "All tools"
+                                    }
                                   }
                                 }
                               },
-                              "default": { "@block/fragment": null }
+                              "default": {
+                                "@block/fragment": null
+                              }
                             }
                           }
                         }

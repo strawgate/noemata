@@ -94,12 +94,20 @@ describe('Codex frame composition', () => {
     const shared = await readJson('codex.templates.json');
 
     expect(Object.keys(objectAt(shared, 'templates', 'expressions')).sort()).toEqual([
+      'cache_misses',
+      'compaction_costs',
+      'conversation_requests',
+      'explained_turns',
       'previous_period',
+      'priced_responses',
+      'request_sequence',
       'response_costs',
       'thread_basics',
       'thread_metadata',
+      'thread_repositories',
       'thread_title',
       'thread_usage',
+      'turns',
       'visible_thread_titles',
     ]);
     expect(Object.keys(objectAt(shared, 'templates', 'blocks')).sort()).toEqual([
@@ -119,8 +127,22 @@ describe('Codex frame composition', () => {
   });
 
   it.each([
-    { file: 'overview.templates.json', sections: ['rail', 'kpis', 'charts', 'recent_threads'] },
-    { file: 'usage.templates.json', sections: ['kpis', 'charts', 'breakdowns', 'costs'] },
+    {
+      file: 'overview.templates.json',
+      sections: ['rail', 'kpis', 'cost_change', 'charts', 'recent_threads'],
+    },
+    {
+      file: 'cost.templates.json',
+      sections: [
+        'costs',
+        'users_and_repositories',
+        'expensive_turns',
+        'cache_misses',
+        'kpis',
+        'charts',
+        'breakdowns',
+      ],
+    },
     {
       file: 'work.templates.json',
       sections: ['kpis', 'navigation', 'charts', 'breakdowns', 'recent_threads'],

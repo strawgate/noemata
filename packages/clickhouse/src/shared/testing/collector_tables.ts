@@ -37,13 +37,27 @@ const DECLARATION_FILES = [
     '../../../../integrations/opentelemetry/frames/views/metrics_histogram/tables.resources.json',
     import.meta.url,
   ),
+  new URL(
+    '../../../../integrations/opentelemetry/frames/views/profiles/tables.resources.json',
+    import.meta.url,
+  ),
 ];
 
+/**
+ * The tables the collector's exporter writes that {@link TABLE_NAMES} omits,
+ * because `ClickHouseWriter` writes no rows to them. Tests create them from
+ * their declarations and insert rows directly.
+ */
+const DECLARED_ONLY_TABLES = ['otel_profiles'] as const;
+
 /** The name of a table the OpenTelemetry Collector's ClickHouse exporter writes. */
-export type CollectorTable = (typeof TABLE_NAMES)[TableKey];
+export type CollectorTable = (typeof TABLE_NAMES)[TableKey] | (typeof DECLARED_ONLY_TABLES)[number];
 
 /** The tables the collector's exporter writes. */
-export const COLLECTOR_TABLES: readonly CollectorTable[] = Object.values(TABLE_NAMES);
+export const COLLECTOR_TABLES: readonly CollectorTable[] = [
+  ...Object.values(TABLE_NAMES),
+  ...DECLARED_ONLY_TABLES,
+];
 
 /**
  * Returns the `@opentelemetry` pack's declaration of each collector table, by

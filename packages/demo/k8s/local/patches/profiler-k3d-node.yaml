@@ -1,0 +1,38 @@
+# A k3d node is a Docker container. Its processes live in a PID namespace
+# nested in the Docker VM's, and its /sys/kernel/tracing is an empty directory.
+# The profiler translates PIDs from the kernel's namespace into the node's, and
+# the init container mounts tracefs on the node before the profiler starts.
+# The node's mounts are shared, so the mount propagates through the
+# Bidirectional hostPath and stays until the node container stops. The init
+# container uses the ClickHouse image because the local demo already pulls it.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: otel-profiler
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: mount-tracefs
+          image: clickhouse/clickhouse-server:26.10.2.103-alpine
+          command:
+            - sh
+            - -c
+            - test -e /host/sys/kernel/tracing/events || mount -t tracefs tracefs /host/sys/kernel/tracing
+          securityContext:
+            privileged: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: tracefs
+              mountPath: /host/sys/kernel/tracing
+              mountPropagation: Bidirectional
+      containers:
+        - name: otel-profiler
+          env:
+            - name: PID_NAMESPACE_TRANSLATION_MODE
+              value: auto

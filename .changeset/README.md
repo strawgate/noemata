@@ -22,22 +22,30 @@ Releases publish to `latest`; snapshots publish to `canary` or another chosen
 dist-tag.
 
 **`latest` — releases.** `<base>` is `main` for a minor release and
-`release/<major>.<minor>` for a patch release.
+`release/<major>.<minor>` for a patch release. The branches of the two latest
+minor releases receive patches.
 
 Every pull request against `main` carries exactly one of the labels `patch` and
-`next-minor`. `patch` means the change also ships in the next patch release;
-the pre-push guard refuses a push to an open pull request against `main`
-without exactly one. Before a patch release, bring the `patch` pull requests
-onto the release branch:
+`next-minor`. `patch` means the change also ships in the next patch release of
+the latest minor release. `patch-<major>.<minor>`, such as `patch-0.3`, means
+it also ships in the next patch release of the earlier supported minor release,
+and requires `patch`. The pre-push guard refuses a push to an open pull request
+against `main` without exactly one release label, or with
+`patch-<major>.<minor>` and without `patch`. Before a patch release, bring the
+pull requests onto the release branch:
 
-- `pnpm release:backport` cherry-picks the commit of each `patch` pull request
-  that the latest release branch lacks, in the order of `main`, onto
+- `pnpm release:backport [--base <release branch>]` cherry-picks the commit of
+  each pull request that the release branch lacks, in the order of `main`, onto
   `backport/<release branch>-<release branch tip>`, then opens a backport pull
-  request or updates the existing one. The command works in a temporary
-  worktree and leaves the invoking checkout unchanged. It stops and lists
-  merged pull requests that do not have exactly one release label. After a
-  conflict, resolve it in the named worktree, run `git cherry-pick --continue`
-  there, and run the command again. Merge the backport pull request.
+  request or updates the existing one. `--base` defaults to the latest release
+  branch, which takes the `patch` pull requests. The earlier supported branch
+  takes the `patch` pull requests merged before the latest release branch was
+  cut and the `patch-<major>.<minor>` pull requests merged after. The command
+  works in a temporary worktree and leaves the invoking checkout unchanged. It
+  stops and lists merged pull requests that do not have exactly one release
+  label. After a conflict, resolve it in the named worktree, run
+  `git cherry-pick --continue` there, and run the command again. Merge the
+  backport pull request.
 
 Then two commands with a reviewed pull request between them:
 
@@ -61,16 +69,31 @@ Then two commands with a reviewed pull request between them:
    - deploys the website to both Cloudflare Pages projects and creates the
      GitHub Release of `noemata`.
 
+   A patch release of the earlier supported minor release uploads to the
+   `release-<major>.<minor>` dist-tag instead of `latest`, and puts the release
+   commit on `release/<major>.<minor>` of the public repository, whose first
+   commit extends the previous public tag of that minor release. It deploys no
+   website, and its GitHub Release is not marked as the latest release.
+
    `--dry-run` uploads, pushes, and deploys nothing. Run the script again after
    a failure: each step skips what an earlier run completed.
 
-After a patch release, `pnpm release:forward-port` cherry-picks its release
-commit onto `forward-port/<release branch>-<release commit>` and opens a pull
-request against `main`. The release commit removes the changesets consumed by
-the patch release. This keeps the next minor release from listing them again.
-`pnpm release:prepare` refuses a patch release while a `patch` pull request is
-missing from the release branch. It also refuses any release while `main` lacks
-the last patch release.
+After a patch release of the latest minor release, `pnpm release:forward-port`
+cherry-picks its release commit onto
+`forward-port/<release branch>-<release commit>` and opens a pull request
+against `main`. The release commit removes the changesets consumed by the
+patch release, so the next minor release does not list them again.
+A patch release of the earlier supported minor release needs no forward-port:
+its changesets are also on the latest release branch. `pnpm release:prepare`
+refuses a patch release while a pull request selected for the release branch is
+missing from it. It also refuses any release while `main` lacks the last patch
+release of the latest minor release.
+
+`release:backport`, `release:prepare`, and `release:forward-port` run
+`pnpm gates:mark` on the commit they push, so an agent run needs no
+quality-gates review. The pushed commits are version commits and cherry-picks
+of reviewed `main` commits. The full pre-push check pipeline still runs. Review
+a conflict resolution in a backport worktree before running the command again.
 
 After a minor release, add its tag to `sources` in
 `apps/noemata-cli/src/upgrade/testing/history_rehearsal.ts`. The demo rollout

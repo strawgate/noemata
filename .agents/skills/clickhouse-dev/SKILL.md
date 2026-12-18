@@ -105,13 +105,14 @@ any node replacement:
 kubectl get pod -n otel-demo clickhouse-0 -o wide
 ```
 
-The telemetry DaemonSets (`otel-agent`, `obi`, and the shop chart's collector)
-tolerate the taint. `NoSchedule` does not evict pods already running on the
-node. Evict application pods individually after the replacement pod lands;
-do not drain the database node. To move ClickHouse to a specific node, cordon
-every other node, then delete `clickhouse-0`. ClickHouse requests 3 CPUs and
-8 GiB RAM, with a 10 GiB memory limit, an 8 GiB server memory budget, and no
-CPU limit. It saturates all four vCPUs of an `e2-standard-4` on its own.
+The telemetry DaemonSets (`otel-agent`, `obi`, `otel-profiler`, and the shop
+chart's collector) tolerate the taint. `NoSchedule` does not evict pods already
+running on the node. Evict application pods individually after the replacement
+pod lands; do not drain the database node. To move ClickHouse to a specific
+node, cordon every other node, then delete `clickhouse-0`. ClickHouse requests
+3 CPUs and 8 GiB RAM. It has a 10 GiB memory limit, an 8 GiB server memory
+budget, and no CPU limit. It saturates all four vCPUs of an `e2-standard-4` on
+its own.
 
 ### Reaching it
 
@@ -180,10 +181,13 @@ Three noemata-owned collectors, all in namespace `otel-demo`, declared under
 `packages/demo/k8s/base/`. The central Deployment `otel-collector`
 (`collector.yaml`) is the only ClickHouse writer. It receives OTLP from the
 Noemata pods, the `otel-agent` DaemonSet (`agent.yaml`), and the singleton
-`otel-k8s-cluster` Deployment (`cluster-collector.yaml`). On GKE, the `obi`
-DaemonSet (`gke/platform/obi.yaml`) also sends network and TCP metrics to the
-central collector. The central collector owns the `clickhouse-metrics:9363`
-Prometheus target. Keep the central collector at one replica with
+`otel-k8s-cluster` Deployment (`cluster-collector.yaml`). The `otel-profiler`
+DaemonSet (`profiler.yaml`) sends eBPF CPU profiles to the central collector's
+`profiles` pipeline. On GKE, `gke/platform/patches/profiler-toleration.yaml`
+schedules the profiler on the ClickHouse node. The GKE `obi` DaemonSet
+(`gke/platform/obi.yaml`) sends network and TCP metrics to the central
+collector. The central collector owns the `clickhouse-metrics:9363` Prometheus
+target. Keep the central collector at one replica with
 `strategy: Recreate`; node agents and forwarding collectors must not scrape the
 target. External Noemata projects do not scrape
 their database unless `integrations.installed.clickhouse.prometheus.endpoint`
@@ -197,6 +201,11 @@ The central collector reads its cluster identity from the `K8S_CLUSTER_NAME` and
   exporter. Before adding a component to the first two, list what the image
   includes with `docker run --rm otel/opentelemetry-collector-k8s:<tag> components`.
   A missing component fails validation with `unknown type`.
+- **Keep `otel-profiler` and `otel-collector` on the same collector release.**
+  The OTLP receiver rejects profiles encoded with an unsupported development
+  version. Both containers need `--feature-gates=+service.profilesSupport` for
+  a `profiles` pipeline to validate. The profiler resolves pods by
+  `container.id` and sets `service.name` on the node.
 - **Edit configs in `packages/demo` and apply them from `noemata-demo`.**
   Run `./deploy.sh build <ref>` there to install the package. Then
   `./deploy.sh diff` compares the installed manifests with the live cluster
@@ -218,7 +227,7 @@ The central collector reads its cluster identity from the `K8S_CLUSTER_NAME` and
   browser telemetry the viewer proxies. Never add a `from: connection` pod
   association to it, because that source IP belongs to the forwarder. Its
   `k8s_attributes` `pod_association` and `extract` must equal `otel-agent`'s;
-  `tests/k8s_attributes_parity.test.ts` in `noemata-demo` enforces that. Region
+  `packages/demo/src/k8s_attributes_parity.test.ts` enforces that. Region
   and zone come from the
   node's `topology.kubernetes.io/*` labels. `resource_detection` has no
   per-record condition, so add cluster-wide constants in
@@ -257,7 +266,7 @@ ClickHouse exporters (`packages/demo/k8s/base/collector.yaml`,
 `packages/demo/shop/values.yaml`) set `create_schema: false`. A publication
 of the Noemata deployment that owns the tables creates them and sets their
 retention from the packs' `table` entries. The `otel-collector` init
-container waits until the seven exporter tables exist, so a pod stuck in
+container waits until the eight exporter tables exist, so a pod stuck in
 `Init` on a new ClickHouse means that no publication has created them.
 
 - **Batch ClickHouse exports in the exporter's `sending_queue`.** Keep the

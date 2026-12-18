@@ -126,13 +126,18 @@ required and present in every workspace:
   `system.query_log` row by the component it ran for).
   The pack's `README.md` is the data reference for all of them.
 - **`@frames/@opentelemetry/`** — page-less base views under `views/`
-  (`@opentelemetry/views/traces`, `logs`, `metrics_*`, `storage`, `combined`,
-  and the domain views `runtime_*` and `hosts` — reference these from a view's
-  `imports`) plus complete entity dashboards built on them — the best worked
-  examples to read and copy from. Measures live on the domain views:
+  (`@opentelemetry/views/traces`, `logs`, `metrics_*`, `profiles`, `storage`,
+  `combined`, and the domain views `runtime_*` and `hosts`) that views can
+  reference through `imports`. The pack also includes complete entity
+  dashboards that demonstrate how to use these views. Measures live on the
+  domain views:
   `@opentelemetry/views/hosts` carries the host and per-process readings
   (`CpuBusyShare`, `MemUsedShare`, `NetRxRate`, `ProcCpuCores`, …) that
   `@opentelemetry/hosts` renders.
+  `@opentelemetry/views/profiles` carries `CpuTimeSeconds`, `CpuCores`, and
+  the `FrameLabels` of each `StackId`; the Profile tab of service, host, pod,
+  and process (PID) pages folds them into a flame graph
+  (`@frames/@opentelemetry/tabs/profile.templates.json`).
 - **`@frames/@clickhouse/`** — views over the project ClickHouse's `system.*`
   tables (`@clickhouse/views/queries`, `metrics`, `parts`, `catalog`,
   `errors`) and the server dashboards built on them (`@clickhouse/index`). The
@@ -175,7 +180,7 @@ installed frames plus the reference are the source of truth.
       - `pages/blocks/control-flow.md` — **Control flow** — Blocks that shape the tree itself — repeat per row, branch on a value, defer until scrolled to, or redirect.
       - `pages/blocks/inputs-and-controls.md` — **Inputs & controls** — Blocks that let the reader steer — time ranges, search, filters, switches, buttons.
       - `pages/blocks/layout-and-containers.md` — **Layout & containers** — Blocks that arrange and group other blocks — stacks, grids, panels, tabs, drawers.
-      - `pages/blocks/visualization.md` — **Visualization** — Blocks that draw your data — plots, stats, tables, arcs, treemaps, graphs.
+      - `pages/blocks/visualization.md` — **Visualization** — Blocks that draw your data — plots, stats, tables, arcs, treemaps, graphs, flame graphs.
     - `pages/designing-pages.md` — **Designing pages** — How to decide what goes on a page and how to draw it: serve the use case, show change over levels, let marks follow the reading task, and keep every panel honest.
     - `pages/expressions/index.md` — **Expressions** — Expressions are the `@expr/*` values that feed blocks — query results, shared state, per-row computations — that re-render their consumers as the underlying data changes.
       - `pages/expressions/combinators-and-templates.md` — **Combinators & templates** — Expressions that assemble values from other values.
@@ -209,7 +214,8 @@ installed frames plus the reference are the source of truth.
     - `workspace/resolving-conflicts.md` — **Resolving conflicts** — When disk and the published revision conflict, the kinds of conflict, and how to resolve each path.
     - `workspace/storage-modes.md` — **Storage modes** — fs.local and fs.remote: where a deployment and its drafts are stored.
     - `workspace/upgrading.md` — **Upgrading workspaces** — Recover from upgrade failures and check the conversions supported by each migration.
-  - `connect-data/index.md` — **Connect your data** — Point Noemata at ClickHouse and ingest OpenTelemetry traces, logs, and metrics.
+  - `connect-data/index.md` — **Connect your data** — Point Noemata at ClickHouse and ingest OpenTelemetry traces, logs, metrics, and profiles.
+    - `connect-data/collect-profiles.md` — **Collect profiles** — Set up OpenTelemetry eBPF profiling and configure collectors to write CPU profiles to ClickHouse.
     - `connect-data/connect-a-database.md` — **Connect a database** — Point Noemata at a ClickHouse instance — a managed local binary, an external server, or ClickHouse Cloud.
     - `connect-data/send-telemetry.md` — **Send telemetry** — Ingest OpenTelemetry traces, logs, and metrics through the bundled collector.
   - `reference/index.md` — **Reference** — CLI commands, config fields, and the authored frame schemas.
@@ -228,8 +234,7 @@ queries, profiling — use the **`noemata-clickhouse`** skill.
 ## The rules that keep a frame rendering
 
 A page is validated against a fixed vocabulary, and a view against the names
-you define. When in doubt, copy a block already in the file and check
-`@frames/@noemata/docs/reference/`.
+you define. When in doubt, check `@frames/@noemata/docs/reference/`.
 
 ### Use only registered block and expression types
 
@@ -239,7 +244,7 @@ this set or a workflow effect. Other types throw
 
 <!-- BEGIN GENERATED: block-expression-types -->
 
-**Blocks** (60) — @block/accordion, @block/arc, @block/badge, @block/banner, @block/box, @block/button, @block/case, @block/checkbox, @block/code, @block/column, @block/context, @block/crosshair, @block/cycle, @block/drawer, @block/facet, @block/field_filter, @block/filter_bar, @block/filter_context, @block/foreach, @block/form, @block/fragment, @block/frame, @block/from_block_json, @block/graph, @block/grid, @block/icon, @block/kv, @block/layers, @block/lazy, @block/link, @block/md, @block/option, @block/outlet, @block/page, @block/pagination, @block/panel, @block/plot, @block/progress, @block/query_bar, @block/redirect, @block/row, @block/search, @block/session, @block/sidebar, @block/stack, @block/stat, @block/steps, @block/switch, @block/table, @block/tabs, @block/text, @block/timeline, @block/timerange, @block/tooltip, @block/treemap, @block/use, @block/use_lazy, @block/waffle, @block/waterfall, @block/workflows.
+**Blocks** (61) — @block/accordion, @block/arc, @block/badge, @block/banner, @block/box, @block/button, @block/case, @block/checkbox, @block/code, @block/column, @block/context, @block/crosshair, @block/cycle, @block/drawer, @block/facet, @block/field_filter, @block/filter_bar, @block/filter_context, @block/flamegraph, @block/foreach, @block/form, @block/fragment, @block/frame, @block/from_block_json, @block/graph, @block/grid, @block/icon, @block/kv, @block/layers, @block/lazy, @block/link, @block/md, @block/option, @block/outlet, @block/page, @block/pagination, @block/panel, @block/plot, @block/progress, @block/query_bar, @block/redirect, @block/row, @block/search, @block/session, @block/sidebar, @block/stack, @block/stat, @block/steps, @block/switch, @block/table, @block/tabs, @block/text, @block/timeline, @block/timerange, @block/tooltip, @block/treemap, @block/use, @block/use_lazy, @block/waffle, @block/waterfall, @block/workflows.
 
 **Expressions** (66) — @expr/_derive, @expr/_fn, @expr/autocomplete, @expr/baseline, @expr/case, @expr/cel, @expr/changes, @expr/color, @expr/combine_latest, @expr/command, @expr/concat, @expr/context, @expr/context_state, @expr/data_table, @expr/densify, @expr/derive, @expr/empty_table, @expr/filter, @expr/from_arrays, @expr/from_arrow, @expr/from_columns, @expr/from_connectors, @expr/from_csv, @expr/from_expression_json, @expr/from_json, @expr/from_resources, @expr/from_rows, @expr/from_secrets, @expr/from_settings, @expr/from_templates, @expr/from_view_measures, @expr/from_view_tables, @expr/from_workflows, @expr/get, @expr/get_context, @expr/grouping_set, @expr/handlebars, @expr/json_parse, @expr/literal, @expr/local_state, @expr/map, @expr/merge_map, @expr/nest, @expr/object, @expr/omit, @expr/paired_query, @expr/pick, @expr/pipeline, @expr/query, @expr/range_query, @expr/raw, @expr/resolve, @expr/scalar, @expr/set_context, @expr/set_workflow_state, @expr/spread, @expr/state, @expr/struct/query, @expr/timerange, @expr/timeseries_query, @expr/unbound_query, @expr/unnest, @expr/url_state, @expr/use, @expr/use_lazy, @expr/workflow_state.
 
@@ -649,9 +654,10 @@ enable <path>#<name>` and `noemata workflow disable`, with the same commands
   An entry can use a template from a `*.templates.json` or the file's
   `templates.resources`. Pass template values in `params`. Each pack ships
   its stored columns, projections and rollups as disabled entries in
-  `acceleration.resources.json` and lists them in its `README.md`; the eight
-  `logs_k8s_*` and `logs_deployment_environment_name` stored columns of
-  `@opentelemetry/views/logs` ship enabled. Enable an entry with
+  `acceleration.resources.json` and lists them in its `README.md`. The stored
+  columns for resource attributes whose `__otel_materialized_*` columns the
+  exporter creates ship enabled in `@opentelemetry/views/logs` and
+  `@opentelemetry/views/profiles`. Enable an entry with
   `{ "enabled": true }`
   under its key in `acceleration.resources.overrides.json`. A committed
   `x.resources.overrides.json` beside a resources file can add entries or
@@ -666,7 +672,7 @@ enable <path>#<name>` and `noemata workflow disable`, with the same commands
   `noemata publish`, and `noemata upgrade` adopt an existing table without an
   owner comment after terminal confirmation or with `--adopt-tables`. A
   `managed: false` entry makes no table changes.
-  `@opentelemetry` ships `table` entries for the seven `otel_*` tables the
+  `@opentelemetry` ships `table` entries for the eight `otel_*` tables the
   collector writes, in `tables.resources.json` files. They are enabled and
   managed when `collect.schema` names `noemata`, with the retention of
   `collect.schema.noemata.default_retention`, and disabled when it names

@@ -1,5 +1,6 @@
 import type { QueryDialect } from '../query_dialect.ts';
 import type {
+  QueryCSENode,
   QueryExpressionNode,
   QueryLevelNode,
   QueryNode,
@@ -25,14 +26,12 @@ import { isolatedSetOperationArm } from '../set_operation_arm.ts';
 import type { QueryParser } from '../query_parser.ts';
 import type { QueryCatalogs } from '../query_catalogs.ts';
 import type { LevelPosition } from './template_levels.ts';
-import type { Assembly, AssemblyScalar, TableProjection } from './assembly.ts';
+import type { Assembly, TableProjection } from './assembly.ts';
 import { emitAssembly } from './assembly.ts';
 import { selectsDynamicColumns } from './dynamic_columns.ts';
-import { fuse } from './fusion.ts';
 import { UncompiledNestedLevelError, UndeclaredColumnError } from './compile_errors.ts';
 import type { RebuildLevelContext, RebuiltLevelContext } from './levels.ts';
 import { mapNestedLevels, mapRelationLevels, nestedLevelCount } from './levels.ts';
-import type { SplitFilter } from './narrowing.ts';
 import { and, reachedScopeUnion, userAggregateFilters, windowedWhere } from './narrowing.ts';
 import type { EntryReferences } from './reachability.ts';
 import { entryReferences, NO_REFERENCES, Reachability } from './reachability.ts';
@@ -43,6 +42,7 @@ import {
   readsOwnColumn,
   type NarrowingFacts,
   type ViewAggregateSpec,
+  type ViewScalarSpec,
   type ViewSpec,
   type ViewTableSpec,
   type ViewTables,
@@ -54,8 +54,6 @@ import { recordCompile } from './compile_ledger.ts';
 
 /** How a compile assembles a query. */
 export interface CompileOptions {
-  /** Assemble the root by fusion (see `fusion.ts`) instead of the derived-table wrap. Off by default. */
-  fusion?: boolean;
   /**
    * Provides the view spec for each nested level's render context. Required
    * when the query contains nested levels.
@@ -151,15 +149,24 @@ function compileLevel(
           level === null ? withoutContext : markedWith(marker),
         )
       : input;
+  const tableNames = new Set(declared.tables.keys());
   let query = isLevelRead(nested)
-    ? compileSubqueryLevels(nested as QueryLevelNode, declared, dialect, options, level, bound)
+    ? compileSubqueryLevels(
+        nested as QueryLevelNode,
+        declared,
+        dialect,
+        options,
+        level,
+        bound,
+        tableNames,
+      )
     : nested;
 
   let select = userSelect(query);
   const dynamic = selectsDynamicColumns(query, dialect);
-  const tableNames: ReadonlySet<string> = new Set(declared.tables.keys());
   const soleTable = select === undefined ? undefined : soleFromTable(select, tableNames);
   let replaced: ViewTableSpec | undefined;
+  let outside: boolean | undefined;
   if (options.levelTable !== undefined && soleTable !== undefined) {
     const read = new LevelTableRead(
       soleTable,
@@ -178,9 +185,12 @@ function compileLevel(
         select = userSelect(query);
       }
     }
+    if (select === read.select) {
+      outside = read.referencesOutsideFrom;
+    }
   }
   const tables = new LevelTables(declared, dialect, select, soleTable, replaced);
-  const { keep, aggregates } = reachLevel(
+  const keep = reachLevel(
     entryReferences(query, dialect),
     dynamic,
     declared,
@@ -189,20 +199,29 @@ function compileLevel(
     soleTable,
   );
 
-  const cses: AssemblyScalar[] = [];
-  for (const [name, { body, references, entry }] of declared.scalars) {
-    cses.push({ name, body, references, entry });
-  }
-  for (const alias of tableNames) {
-    for (const [name, { body, references, entry }] of aggregates.get(alias) ?? []) {
-      cses.push({ name, body, references, entry });
+  const cses: QueryCSENode[] = [];
+  for (const [name, scalar] of declared.scalars) {
+    if (keep.has(name)) {
+      cses.push(scalar.entry);
     }
   }
-
-  const projections: TableProjection[] = tables
-    .read()
-    .filter(([name]) => keep.has(name))
-    .map(([name, { spec: table }]) => ({
+  const projections: TableProjection[] = [];
+  for (const [name, { spec: table, promoted }] of tables.read()) {
+    for (const [aggregateName, aggregate] of promoted) {
+      if (keep.has(aggregateName)) {
+        cses.push(aggregate.entry);
+      }
+    }
+    if (!keep.has(name)) {
+      continue;
+    }
+    const scalars = new Map<string, ViewScalarSpec>();
+    table.scalars.forEach((scalar, key) => {
+      if (keep.has(key)) {
+        scalars.set(key, scalar);
+      }
+    });
+    projections.push({
       name,
       alias: table.alias,
       table: table.table,
@@ -212,37 +231,25 @@ function compileLevel(
         : {}),
       ...(table.declaredColumns !== undefined ? { declaredColumns: table.declaredColumns } : {}),
       ...(table.where !== undefined ? { where: table.where } : {}),
-      scalars: [...table.scalars].map(([scalarName, scalar]) => ({
-        name: scalarName,
-        body: scalar.body,
-        references: scalar.references,
-        window: scalar.window,
-        item: scalar.item,
-        internal: scalar.internal,
-      })),
-    }));
-
-  if (options.reached !== undefined) {
-    for (const projection of projections) {
-      options.reached(projection.name, keep);
-    }
+      scalars,
+    });
+    options.reached?.(name, keep);
   }
 
-  const table = soleTable === undefined ? undefined : tables.get(soleTable).spec;
-  const scan =
-    select === undefined || soleTable === undefined || table === undefined
-      ? undefined
-      : soleTableRead(select, soleTable, table, dynamic, declared, dialect);
-  // Narrowing needs the table to be read once, from the root's FROM: a
-  // subquery reading the same CTE would see the narrowed rows too.
-  if (select !== undefined && table !== undefined && scan !== undefined && !scan.outside) {
+  // Another read of the same CTE would see the narrowed rows too.
+  if (
+    select !== undefined &&
+    soleTable !== undefined &&
+    !(outside ?? referencesNameOutsideFrom(NodeRead.of(select), soleTable, dialect))
+  ) {
+    const table = tables.get(soleTable).spec;
     const projection = projections.find((candidate) => candidate.name === soleTable)!;
     const excluded = unnarrowable(options, table.table);
     const windowed = windowedWhere(select, table, excluded, declared, keep, unchecked, dialect);
     const narrowed = and(
       declared.build,
       windowed?.pushed,
-      scanNarrowing(scan, excluded, declared, keep, dialect),
+      dynamic ? undefined : scanNarrowing(select, table, excluded, declared, keep, dialect),
     );
     if (narrowed !== undefined) {
       projection.where = and(declared.build, projection.where, narrowed);
@@ -260,10 +267,8 @@ function compileLevel(
     body,
     cses,
     tables: projections,
-    keep,
     dynamic,
     hidden: declared.hidden,
-    inline: false,
   };
   for (const projection of assembly.tables) {
     const columns = sourceColumns(assembly, projection, dialect);
@@ -275,10 +280,9 @@ function compileLevel(
       projection.columns = columns.projected;
     }
   }
-  const fused = level === null && options.fusion ? fuse(assembly, dialect) : assembly;
   // The wrap the assembly adds carries the marker in a nested level; the level
   // returned as is (nothing to prepend) already carries it.
-  return emitAssembly(fused, level === null ? undefined : marker);
+  return emitAssembly(assembly, level === null ? undefined : marker);
 }
 
 /**
@@ -370,53 +374,19 @@ function markedLevel(node: QueryNode, marker: QueryRenderContext): QueryNode {
     : (withContextArgument(node, marker) ?? withLevelContext(node, marker));
 }
 
-/** What narrowing reads of a select over the only table in its bare `FROM`. */
-interface SoleTableRead {
-  table: ViewTableSpec;
-  /** Whether the select names the table outside its `FROM`, so the compile does not narrow it. */
-  outside: boolean;
-  /**
-   * The select's own aggregate filters (see `userAggregateFilters`);
-   * `undefined` when they cannot narrow the scan, or the select names the
-   * table outside its `FROM` or selects columns dynamically.
-   */
-  own: SplitFilter[] | undefined;
-  /** Whether the select folds rows (see `foldsRows`). */
-  folds: boolean;
-}
-
-/** The {@link SoleTableRead} of `select` over `table`, its sole table `alias`. */
-function soleTableRead(
-  select: QuerySelectNode,
-  alias: string,
-  table: ViewTableSpec,
-  dynamic: boolean,
-  declared: ViewSpec,
-  dialect: QueryDialect,
-  outside: boolean = referencesNameOutsideFrom(NodeRead.of(select), alias, dialect),
-): SoleTableRead {
-  return {
-    table,
-    outside,
-    own: outside || dynamic ? undefined : userAggregateFilters(select, table, declared, dialect),
-    folds: foldsRows(select),
-  };
-}
-
-/**
- * Scan predicate for the rows the aggregates of the select `read` describes
- * read; `undefined` when its rows cannot be narrowed.
- */
+/** The rows needed by the select's own aggregates and the aggregate scalars it reads. */
 function scanNarrowing(
-  read: SoleTableRead,
-  unnarrowable: ReadonlySet<string> | undefined,
+  select: QuerySelectNode,
+  table: ViewTableSpec,
+  excluded: ReadonlySet<string> | undefined,
   declared: ViewSpec,
   keep: ReadonlySet<string>,
   dialect: QueryDialect,
 ): QueryExpressionNode | undefined {
-  return read.own === undefined
+  const own = userAggregateFilters(select, table, declared, dialect);
+  return own === undefined
     ? undefined
-    : reachedScopeUnion(read.table, unnarrowable, declared, keep, read.own, read.folds, dialect);
+    : reachedScopeUnion(table, excluded, declared, keep, own, foldsRows(select), dialect);
 }
 
 /** The unnarrowable columns of the physical table `table`, or `undefined` when none are known. */
@@ -444,8 +414,8 @@ function reachLevel(
   tableNames: ReadonlySet<string>,
   read: (alias: string) => LevelTable,
   soleTable: string | undefined,
-): LevelReach {
-  const aggregates = new Map<string, ReadonlyArray<[string, ViewAggregateSpec]>>();
+): ReadonlySet<string> {
+  const promoted = new Set<string>();
   const reach = new Reachability((name) => {
     if (tableNames.has(name)) {
       reachTable(name);
@@ -466,8 +436,8 @@ function reachLevel(
   /** Reads `alias` and adds its promoted aggregates, once. */
   function promote(alias: string): LevelTable {
     const table = read(alias);
-    if (!aggregates.has(alias)) {
-      aggregates.set(alias, table.promoted);
+    if (!promoted.has(alias)) {
+      promoted.add(alias);
       for (const [name, aggregate] of table.promoted) {
         reach.add(name, aggregate.references);
       }
@@ -500,19 +470,12 @@ function reachLevel(
   reach.visit(root);
   const keep = reach.settle();
   if (keep !== undefined) {
-    return { keep, aggregates };
+    return keep;
   }
   for (const alias of tableNames) {
     reachTable(alias);
   }
-  return { keep: reach.names(), aggregates };
-}
-
-/** What {@link reachLevel} found for a level. */
-interface LevelReach {
-  keep: ReadonlySet<string>;
-  /** The promoted aggregates of each table the reach read, by alias. */
-  aggregates: ReadonlyMap<string, ReadonlyArray<[string, ViewAggregateSpec]>>;
+  return reach.names();
 }
 
 /**
@@ -996,8 +959,8 @@ function compileSubqueryLevels(
   options: CompileOptions,
   context: QueryRenderContext | null,
   bound: ReadonlySet<string>,
+  tableNames: ReadonlySet<string>,
 ): QueryLevelNode {
-  const tableNames = new Set(declared.tables.keys());
   const read = NodeRead.of(level);
   const mapped = mapSubqueryLevels(
     read.node,
@@ -1017,12 +980,11 @@ function compileSubqueryLevels(
         declared.scalars.has(name) ||
         declared.tables.declaring(name).length > 0,
       compile: (subquery, names) => {
-        // Fusion assembles the root alone. The mapper checked each CTE the subquery reads.
         const compiled = compileLevel(
           subquery,
           withoutBoundNames(declared, names),
           dialect,
-          { ...options, fusion: false },
+          options,
           context,
           names,
           NO_NAMES,

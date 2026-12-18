@@ -51,9 +51,19 @@ class RouteBoundTable implements InternedHolder, ResourceTable {
   }
 }
 
-/** Result of resolving a table alias in a resources file. */
+/**
+ * Result of resolving a table alias in a resources file:
+ *
+ * - `missing`: the hosting view or its table does not resolve. The entry is
+ *   an error, enabled or not.
+ * - `unsupported`: the table exists, and its source, such as a table function,
+ *   cannot use resources. The entry is an error only when it is enabled,
+ *   because the source can depend on the deployment settings.
+ */
 export type ResourceTableResolution =
-  { table: ResourceTable } | { missing: { reason: string; cause?: unknown } };
+  | { table: ResourceTable }
+  | { missing: { reason: string; cause?: unknown } }
+  | { unsupported: { reason: string } };
 
 /**
  * Resolves `alias` in the view of the frame `host` that contains the
@@ -121,7 +131,7 @@ export function hostResourceTable(
   const source = resourceTableSource(binding);
   if ('refused' in source) {
     return {
-      missing: {
+      unsupported: {
         reason: `the view table ${viewTableRef(binding.viewRelation)} cannot use resources: ${source.refused}.`,
       },
     };

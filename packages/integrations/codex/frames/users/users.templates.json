@@ -1,0 +1,210 @@
+{
+  "templates": {
+    "blocks": {
+      "user_cost_over_time": {
+        "reference": {
+          "@block/plot": {
+            "bar_y": {
+              "id": "user_cost_over_time",
+              "from": {
+                "@expr/query": {
+                  "from": {
+                    "query": {
+                      "from": {
+                        "@expr/use": {
+                          "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                          "params": {
+                            "transform": {
+                              "expand": {
+                                "value": 0,
+                                "unit": "hours"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "select": [
+                        "Timestamp",
+                        "ResponseCostUsd",
+                        {
+                          "as": {
+                            "Name": "coalesce(nullif(UserEmail, ''), 'unknown')"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "select": [
+                    "Name",
+                    {
+                      "as": {
+                        "Bucket": "toDateTime64(if(_time_end - _time_start > 172800000, toDateTime(toStartOfDay(Timestamp)), toStartOfHour(Timestamp)), 3)",
+                        "Cost": "sum(ResponseCostUsd)"
+                      }
+                    }
+                  ],
+                  "group_by": ["Bucket", "Name"],
+                  "order_by": {
+                    "by": {
+                      "Bucket": "asc"
+                    }
+                  },
+                  "settings": {
+                    "clickhouse": {
+                      "query_plan_direct_read_from_text_index": 0
+                    }
+                  }
+                }
+              },
+              "x": "Bucket",
+              "y": "Cost",
+              "color": "Name",
+              "scales": {
+                "x": { "label": "" },
+                "y": {
+                  "label": "Cost",
+                  "format": {
+                    "currency": "USD"
+                  }
+                }
+              },
+              "empty": "No Codex responses in the window.",
+              "title": "Estimated cost by user",
+              "description": "Cost per hour, or per day for windows longer than two days, in UTC and stacked by user. Periods without usage are left out. Costs use API list prices."
+            }
+          }
+        }
+      },
+      "users_table": {
+        "reference": {
+          "@block/table": {
+            "id": "users_table",
+            "from": {
+              "@expr/query": {
+                "from": {
+                  "@expr/use": {
+                    "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                    "params": {
+                      "transform": {
+                        "expand": {
+                          "value": 0,
+                          "unit": "hours"
+                        }
+                      }
+                    }
+                  }
+                },
+                "where": "UserEmail != ''",
+                "select": [
+                  "UserEmail",
+                  {
+                    "as": {
+                      "ThreadCount": "toUInt32(uniqExact(SessionId))",
+                      "ResponseCount": "toUInt32(count())",
+                      "Cost": "sum(ResponseCostUsd)",
+                      "Unpriced": "toUInt32(countIf(NOT IsPriced))",
+                      "CostPerThread": "Cost / nullif(ThreadCount, 0)",
+                      "Tokens": "sum(ResponseTokens)",
+                      "LastActive": "max(Timestamp)"
+                    }
+                  }
+                ],
+                "group_by": "UserEmail",
+                "order_by": {
+                  "by": {
+                    "Cost": "desc"
+                  }
+                },
+                "limit": 500,
+                "settings": {
+                  "clickhouse": {
+                    "query_plan_direct_read_from_text_index": 0
+                  }
+                }
+              }
+            },
+            "overflow": {
+              "pagination": {
+                "page_size": {
+                  "@expr/state": 15
+                }
+              }
+            },
+            "empty": "No Codex responses with a user in the window. API-key sign-ins do not report an email.",
+            "row_trigger": {
+              "link": {
+                "route": {
+                  "route": "@codex/users/{UserEmail}",
+                  "params": {
+                    "UserEmail": {
+                      "@expr/get": "UserEmail"
+                    }
+                  }
+                }
+              }
+            },
+            "columns": [
+              {
+                "title": "User",
+                "value": "UserEmail"
+              },
+              {
+                "title": "Threads",
+                "value": "ThreadCount",
+                "format": {
+                  "number": {}
+                }
+              },
+              {
+                "title": "Responses",
+                "value": "ResponseCount",
+                "format": {
+                  "number": {
+                    "compact": true
+                  }
+                }
+              },
+              {
+                "title": "Tokens",
+                "value": "Tokens",
+                "format": {
+                  "number": {
+                    "compact": true
+                  }
+                }
+              },
+              {
+                "title": "Cost",
+                "value": "Cost",
+                "format": {
+                  "currency": "USD"
+                }
+              },
+              {
+                "title": "Cost per thread",
+                "value": "CostPerThread",
+                "format": {
+                  "currency": "USD"
+                }
+              },
+              {
+                "title": "Unpriced",
+                "value": "Unpriced",
+                "format": {
+                  "number": {}
+                }
+              },
+              {
+                "title": "Last active",
+                "value": "LastActive",
+                "format": "relative"
+              }
+            ],
+            "title": "Users",
+            "description": "Users with an email on a completed Codex response in the window. Costs use API list prices. Select a row to open the user page."
+          }
+        }
+      }
+    }
+  }
+}

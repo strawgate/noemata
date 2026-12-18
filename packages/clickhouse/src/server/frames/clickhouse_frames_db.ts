@@ -57,7 +57,7 @@ function uniqueId(): string {
   return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** The engine used for the seven OTel tables in each test dataset. */
+/** The engine used for the collector tables in each test dataset. */
 export type OtelTableEngine = 'MergeTree' | 'Memory';
 
 export interface ClickHouseFramesDBOptions {

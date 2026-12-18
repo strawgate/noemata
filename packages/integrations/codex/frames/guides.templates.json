@@ -761,120 +761,6 @@
           }
         }
       },
-      "turn_aborts": {
-        "reference": {
-          "@block/column": {
-            "gap": "md",
-            "items": [
-              {
-                "@block/plot": {
-                  "line_y": {
-                    "from": {
-                      "@expr/timeseries_query": {
-                        "from": "task_events",
-                        "select": ["AbortRate"]
-                      }
-                    },
-                    "y": "AbortRate",
-                    "height": "56r",
-                    "title": "Turn abort rate",
-                    "description": "Aborted turns as a share of completed and aborted turns per bucket. Shaded spans are the detection's firing windows; dotted rules its change records.",
-                    "scales": {
-                      "y": {
-                        "label": "Abort rate",
-                        "format": "percent"
-                      }
-                    },
-                    "annotations": [
-                      {
-                        "range": {
-                          "from": {
-                            "@expr/use_lazy": "@frames/@core/detections.templates.json#/expr/firing_windows"
-                          },
-                          "x1": "Start",
-                          "x2": "End",
-                          "label": "Label",
-                          "color": {
-                            "severity": "Severity"
-                          },
-                          "fill_opacity": 0.1
-                        }
-                      },
-                      {
-                        "point": {
-                          "from": {
-                            "@expr/use_lazy": "@frames/@core/detections.templates.json#/expr/detection_changes"
-                          },
-                          "x": "At",
-                          "label": "Label",
-                          "color": {
-                            "severity": {
-                              "literal": "info"
-                            }
-                          },
-                          "line": {
-                            "literal": "dotted"
-                          }
-                        }
-                      }
-                    ]
-                  }
-                }
-              },
-              {
-                "@block/table": {
-                  "from": {
-                    "@expr/query": {
-                      "from": "task_events",
-                      "where": "AbortReason != ''",
-                      "select": [
-                        "AbortReason",
-                        {
-                          "as": {
-                            "Aborts": "toUInt64(count())",
-                            "Threads": "toUInt64(uniq(SessionId))",
-                            "LastAt": "max(Timestamp)"
-                          }
-                        }
-                      ],
-                      "group_by": "AbortReason",
-                      "order_by": {
-                        "by": {
-                          "Aborts": "desc"
-                        }
-                      },
-                      "limit": 10
-                    }
-                  },
-                  "title": "Abort reasons",
-                  "description": "Aborted turns over the selected range grouped by the reason the transcript recorded.",
-                  "empty": "No aborted turn in the selected range.",
-                  "content_height": "auto",
-                  "columns": [
-                    {
-                      "title": "Reason",
-                      "value": "AbortReason"
-                    },
-                    {
-                      "title": "Aborts",
-                      "value": "Aborts"
-                    },
-                    {
-                      "title": "Threads",
-                      "value": "Threads"
-                    },
-                    {
-                      "title": "Last",
-                      "value": "LastAt",
-                      "format": "relative"
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        }
-      },
       "model_threads": {
         "reference": {
           "@block/column": {
@@ -985,6 +871,79 @@
                     }
                   ]
                 }
+              }
+            ]
+          }
+        }
+      },
+      "permission_threads": {
+        "reference": {
+          "@block/table": {
+            "from": {
+              "@expr/query": {
+                "from": "turn_contexts",
+                "where": "SandboxMode = {SandboxMode:String} AND NetworkAccess = {NetworkAccess:String} AND ApprovalPolicy = {ApprovalPolicy:String}",
+                "select": [
+                  "SessionId",
+                  {
+                    "as": {
+                      "Turns": "toUInt32(count())",
+                      "LastAt": "max(Timestamp)"
+                    }
+                  }
+                ],
+                "group_by": "SessionId",
+                "order_by": {
+                  "by": {
+                    "LastAt": "desc"
+                  }
+                },
+                "limit": 50
+              }
+            },
+            "defer": {
+              "titles": {
+                "from": {
+                  "@expr/use": "@frames/@codex/codex.templates.json#/expr/visible_thread_titles"
+                },
+                "on": "SessionId"
+              }
+            },
+            "row_trigger": {
+              "link": {
+                "route": {
+                  "route": "@codex/threads/{SessionId}",
+                  "params": {
+                    "SessionId": {
+                      "@expr/get": "SessionId"
+                    }
+                  }
+                }
+              }
+            },
+            "overflow": {
+              "pagination": {
+                "page_size": {
+                  "@expr/state": 8
+                }
+              }
+            },
+            "title": "Threads with these permissions",
+            "description": "Threads of this user with at least one turn under the same sandbox mode, network access, and approval policy.",
+            "empty": "No thread with these permissions in the selected range.",
+            "columns": [
+              {
+                "title": "Thread",
+                "value": "Title"
+              },
+              {
+                "title": "Turns",
+                "value": "Turns"
+              },
+              {
+                "title": "Last",
+                "value": "LastAt",
+                "format": "relative"
               }
             ]
           }

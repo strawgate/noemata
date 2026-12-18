@@ -34,6 +34,12 @@ opentelemetry-collector:
   # with the `otel-collector` Service in the `otel-demo` namespace.
   fullnameOverride: otel-collector
 
+  # The chart's default image is contrib 0.160.0. This tag keeps the shop
+  # collector on the release of the central collector in
+  # `k8s/base/collector.yaml`.
+  image:
+    tag: '0.166.0'
+
   # ClusterRoles are *not* namespaced. The noemata-owned central collector in
   # `otel-demo` (`k8s/base/collector.yaml`) already owns a
   # ClusterRole called `otel-collector`. Helm refuses to adopt a cluster-scoped
@@ -130,8 +136,10 @@ opentelemetry-collector:
 
     service:
       pipelines:
-        # ClickHouse has no profiles table and the chart's profiles pipeline
-        # exported to firepit, which this deployment does not run.
+        # The chart's profiles pipeline exported to firepit, which this
+        # deployment does not run. The eBPF profiler in the platform namespace
+        # sends profiles to the central collector, so this collector receives
+        # none.
         profiles: null
         # Each processor list includes the chart defaults and
         # transform/cluster_identity because Helm replaces lists wholesale.

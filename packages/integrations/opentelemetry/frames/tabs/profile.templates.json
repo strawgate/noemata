@@ -1,0 +1,1213 @@
+{
+  "templates": {
+    "expressions": {
+      "profile_nodes": {
+        "reference": {
+          "@expr/query": "WITH stacks AS (SELECT arrayReverse(MergedFrameLabels) AS path_frames, CpuTimeSeconds AS weight FROM profiles WHERE IsOnCpu GROUP BY StackId), paths AS (SELECT path_frames, weight, sum(weight) OVER () AS total, arrayCumSum(arrayMap((frame, position) -> cityHash64(position, frame), path_frames, arrayEnumerate(path_frames))) AS path FROM stacks) SELECT path[depth] AS node_id, any(if(depth = 1, NULL, path[depth - 1])) AS parent_id, any(path_frames[depth]) AS label, if(match(label, '(^| )0x[0-9a-f]+$|^[[]unknown[]]$| [(]unresolved[)]$'), 'unsymbolized', 'symbolized') AS frame_kind, sum(weight) AS value, sumIf(weight, depth = length(path_frames)) AS self FROM paths ARRAY JOIN arrayEnumerate(path_frames) AS depth GROUP BY node_id HAVING value >= any(total) * 0.001"
+        }
+      },
+      "profile_nodes_by_service": {
+        "reference": {
+          "@expr/query": "WITH stacks AS (SELECT arrayReverse(MergedFrameLabels) AS path_frames, CpuTimeSeconds AS weight, any(ServiceName) AS service_any, min(cityHash64(ServiceName)) AS service_low, max(cityHash64(ServiceName)) AS service_high FROM profiles WHERE IsOnCpu GROUP BY StackId), paths AS (SELECT path_frames, weight, service_any, service_low, service_high, sum(weight) OVER () AS total, arrayCumSum(arrayMap((frame, position) -> cityHash64(position, frame), path_frames, arrayEnumerate(path_frames))) AS path FROM stacks) SELECT path[depth] AS node_id, any(if(depth = 1, NULL, path[depth - 1])) AS parent_id, any(path_frames[depth]) AS label, if(match(label, '(^| )0x[0-9a-f]+$|^[[]unknown[]]$| [(]unresolved[)]$'), 'unsymbolized', 'symbolized') AS frame_kind, sum(weight) AS value, sumIf(weight, depth = length(path_frames)) AS self, if(min(service_low) = max(service_high), any(service_any), '') AS service FROM paths ARRAY JOIN arrayEnumerate(path_frames) AS depth GROUP BY node_id HAVING value >= any(total) * 0.001"
+        }
+      }
+    },
+    "blocks": {
+      "cpu_cores": {
+        "reference": {
+          "@block/plot": {
+            "area_y": {
+              "id": "profile_cpu_cores",
+              "from": {
+                "@expr/timeseries_query": {
+                  "from": "profiles",
+                  "select": ["CpuCores"],
+                  "where": "IsOnCpu"
+                }
+              },
+              "y": "CpuCores",
+              "curve": "step",
+              "scales": {
+                "color": {
+                  "legend": false
+                },
+                "y": {
+                  "label": "Cores",
+                  "format": {
+                    "number": {
+                      "decimals": 2
+                    }
+                  }
+                }
+              },
+              "height": "44r",
+              "empty": "No on-CPU samples in the window.",
+              "title": "Profiled CPU",
+              "description": "Average CPU cores used by on-CPU samples in each bucket. The flame graph shows CPU time summed over the selected window."
+            }
+          }
+        }
+      },
+      "flame_graph": {
+        "reference": {
+          "@block/flamegraph": {
+            "id": "profile_flame_graph",
+            "from": "profile_nodes",
+            "node_id": "node_id",
+            "parent_id": "parent_id",
+            "label": "label",
+            "value": "value",
+            "self": "self",
+            "color": "frame_kind",
+            "scales": {
+              "color": {
+                "domain": ["symbolized", "unsymbolized"],
+                "range": {
+                  "palette": "profile_frame_type",
+                  "aliases": {
+                    "symbolized": "native"
+                  }
+                }
+              },
+              "value": {
+                "format": {
+                  "duration": {
+                    "input": "seconds"
+                  }
+                }
+              }
+            },
+            "as": "selected",
+            "node_trigger": {
+              "@expr/case": {
+                "lookup": {
+                  "from": {
+                    "@expr/get": "frame_link"
+                  },
+                  "cases": {
+                    "none": {
+                      "click": {
+                        "@block/drawer": {
+                          "title": {
+                            "@expr/handlebars": "{{label}}"
+                          },
+                          "size": "lg",
+                          "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/frame_detail"
+                        }
+                      }
+                    }
+                  },
+                  "default": {
+                    "peek": {
+                      "click": {
+                        "@block/drawer": {
+                          "title": {
+                            "@expr/handlebars": "{{label}}"
+                          },
+                          "size": "lg",
+                          "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/frame_detail"
+                        }
+                      },
+                      "link": {
+                        "route": {
+                          "route": "@opentelemetry/services/{ServiceName}",
+                          "params": {
+                            "ServiceName": {
+                              "@expr/get": "service"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "empty": "No on-CPU stacks in the window.",
+            "title": "On-CPU time",
+            "description": "On-CPU call stacks over the selected window, with callers above callees. Frame width represents CPU time including callees. Frames below 0.1% of total CPU time are omitted. Unsymbolized frames show a binary and address, an address, or [unknown]. Consecutive unsymbolized frames from one binary show as one <binary> (unresolved) frame."
+          }
+        }
+      },
+      "top_self": {
+        "reference": {
+          "@block/table": {
+            "id": "profile_top_self",
+            "from": {
+              "@expr/query": "SELECT label AS Function, sum(self) AS SelfTime, sum(self) / sum(sum(self)) OVER () AS SelfShare FROM profile_nodes GROUP BY label ORDER BY SelfTime DESC LIMIT 10"
+            },
+            "columns": [
+              {
+                "title": "Function",
+                "value": "Function"
+              },
+              {
+                "title": "Self time",
+                "value": "SelfTime",
+                "format": {
+                  "duration": {
+                    "input": "seconds"
+                  }
+                }
+              },
+              {
+                "title": "Share",
+                "column": "SelfShare",
+                "@block/progress": {
+                  "value": {
+                    "@expr/get": "SelfShare"
+                  }
+                }
+              }
+            ],
+            "compact": true,
+            "content_height": "auto",
+            "empty": "No on-CPU stacks in the window.",
+            "title": "Top functions by self time",
+            "description": "CPU time spent in each function, excluding callees. Totals include only frames shown in the flame graph. Select a function to see its sources, callers, callees, and the services and processes it runs in.",
+            "row_trigger": {
+              "click": {
+                "@block/drawer": {
+                  "title": {
+                    "@expr/handlebars": "{{Function}}"
+                  },
+                  "size": "lg",
+                  "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/function_detail"
+                }
+              }
+            }
+          }
+        }
+      },
+      "frame_detail": {
+        "reference": {
+          "@block/context": {
+            "extend": {
+              "frame_entities": {
+                "@expr/query": "WITH stacks AS (SELECT ServiceName AS service, HostName AS host, K8sClusterName AS pod_cluster, K8sNamespaceName AS pod_namespace, K8sPodName AS pod, ProcessExecutableName AS process, ProcessPid AS pid, CloudProvider AS cloud_provider, CloudRegion AS cloud_region, HostType AS host_type, arrayReverse(MergedFrameLabels) AS path_frames, CpuTimeSeconds AS weight FROM profiles WHERE IsOnCpu GROUP BY StackId, ServiceName, HostName, K8sClusterName, K8sNamespaceName, K8sPodName, ProcessExecutableName, ProcessPid, CloudProvider, CloudRegion, HostType), paths AS (SELECT *, arrayCumSum(arrayMap((frame, position) -> cityHash64(position, frame), path_frames, arrayEnumerate(path_frames))) AS path FROM stacks) SELECT service, host, pod_cluster, pod_namespace, pod, process, pid, cloud_provider, cloud_region, host_type, sum(weight) AS cpu_seconds, sumIf(weight, path[length(path)] = {node_id:UInt64}) AS self_seconds FROM paths WHERE has(path, {node_id:UInt64}) GROUP BY service, host, pod_cluster, pod_namespace, pod, process, pid, cloud_provider, cloud_region, host_type"
+              }
+            },
+            "@block/use": {
+              "ref": "@frames/@opentelemetry/tabs/profile.templates.json#/block/drawer_body",
+              "params": {
+                "subject": "frame"
+              }
+            }
+          }
+        }
+      },
+      "function_detail": {
+        "reference": {
+          "@block/context": {
+            "extend": {
+              "frame_entities": {
+                "@expr/query": "WITH stacks AS (SELECT ServiceName AS service, HostName AS host, K8sClusterName AS pod_cluster, K8sNamespaceName AS pod_namespace, K8sPodName AS pod, ProcessExecutableName AS process, ProcessPid AS pid, CloudProvider AS cloud_provider, CloudRegion AS cloud_region, HostType AS host_type, MergedFrameLabels AS frames, CpuTimeSeconds AS weight FROM profiles WHERE IsOnCpu GROUP BY StackId, ServiceName, HostName, K8sClusterName, K8sNamespaceName, K8sPodName, ProcessExecutableName, ProcessPid, CloudProvider, CloudRegion, HostType) SELECT service, host, pod_cluster, pod_namespace, pod, process, pid, cloud_provider, cloud_region, host_type, sum(weight) AS cpu_seconds, sumIf(weight, frames[1] = {Function:String}) AS self_seconds FROM stacks WHERE has(frames, {Function:String}) GROUP BY service, host, pod_cluster, pod_namespace, pod, process, pid, cloud_provider, cloud_region, host_type"
+              },
+              "function_stacks": {
+                "@expr/query": "SELECT if(at < length(frames), frames[at + 1], '') AS caller, if(at > 1, frames[at - 1], '') AS callee, files[at] AS file, binaries[at] AS binary, at = 1 AS is_self, sum(weight) AS weight FROM (SELECT MergedFrameLabels AS frames, indexOf(MergedFrameLabels, {Function:String}) AS at, MergedFrameFiles AS files, MergedFrameBinaries AS binaries, CpuTimeSeconds AS weight FROM profiles WHERE IsOnCpu GROUP BY StackId) WHERE at > 0 GROUP BY caller, callee, file, binary, is_self"
+              },
+              "function_totals": {
+                "@expr/query": "SELECT sum(weight) AS CpuTime, sumIf(weight, is_self) AS SelfTime, sum(weight) / (SELECT CpuTimeSeconds FROM profiles WHERE IsOnCpu) AS CpuShare FROM function_stacks"
+              },
+              "function_code_summary": {
+                "@expr/query": "SELECT uniqExact((file, binary)) AS SourceCount, any(if(file != '', concat(file, ' · ', binary), binary)) AS Source, uniqExactIf(caller, caller != '') AS CallerCount, anyIf(caller, caller != '') AS Caller, uniqExactIf(callee, callee != '') AS CalleeCount, anyIf(callee, callee != '') AS Callee, multiIf(SourceCount = 0, 'none', SourceCount = 1, 'one', 'many') AS SourceKind, multiIf(CallerCount = 0, 'none', CallerCount = 1, 'one', 'many') AS CallerKind, multiIf(CalleeCount = 0, 'none', CalleeCount = 1, 'one', 'many') AS CalleeKind FROM function_stacks"
+              }
+            },
+            "@block/use": {
+              "ref": "@frames/@opentelemetry/tabs/profile.templates.json#/block/drawer_body",
+              "params": {
+                "subject": "function"
+              }
+            }
+          }
+        }
+      },
+      "drawer_body": {
+        "partial": {
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string",
+                "enum": ["frame", "function"],
+                "description": "Whether the tables cover one frame at its call-tree position or every frame with a function label."
+              }
+            },
+            "required": ["subject"],
+            "additionalProperties": false
+          },
+          "template": {
+            "@block/context": {
+              "extend": {
+                "cost_pricing": {
+                  "@expr/use": "@frames/@opentelemetry/cloud_pricing.templates.json#/expr/prices"
+                },
+                "cost_price_hosts": {
+                  "@expr/query": {
+                    "from": "profiles",
+                    "select": ["CloudProvider", "CloudRegion", "HostType"],
+                    "where": "IsOnCpu",
+                    "group_by": ["CloudProvider", "CloudRegion", "HostType"]
+                  }
+                },
+                "frame_compute_prices": {
+                  "@expr/use": "@frames/@opentelemetry/cloud_pricing.templates.json#/expr/compute_prices"
+                },
+                "process_metric_names": {
+                  "@expr/query": "SELECT HostName AS metric_host, ProcessPid AS metric_pid, any(ProcessName) AS metric_process FROM all_host_processes WHERE MetricName = 'process.cpu.time' AND (HostName, ProcessPid) IN (SELECT host, pid FROM frame_entities WHERE pid != '') GROUP BY HostName, ProcessPid"
+                },
+                "frame_costs": {
+                  "@expr/query": "SELECT e.*, if(n.metric_process != '', n.metric_process, e.process) AS route_process, e.cpu_seconds / 3600 * p.PriceUsd AS cost_usd, e.self_seconds / 3600 * p.PriceUsd AS self_cost_usd, p.PriceSource AS price_source FROM frame_entities AS e LEFT JOIN frame_compute_prices AS p ON p.CloudProvider = e.cloud_provider AND p.CloudRegion = e.cloud_region AND p.HostType = e.host_type LEFT JOIN process_metric_names AS n ON n.metric_host = e.host AND n.metric_pid = e.pid"
+                },
+                "frame_cost": {
+                  "@expr/query": "SELECT sum(cost_usd) * 31536000000 / _time_range AS CostPerYear, sum(self_cost_usd) * 31536000000 / _time_range AS SelfCostPerYear, sumIf(cpu_seconds, cost_usd IS NULL) / sum(cpu_seconds) AS UnpricedShare FROM frame_costs"
+                },
+                "frame_entity_summary": {
+                  "@expr/query": "SELECT uniqExactIf(service, service != '') AS ServiceCount, anyIf(service, service != '') AS Service, uniqExactIf((pod_cluster, pod_namespace, pod), pod != '') AS PodCount, anyIf(pod_cluster, pod != '') AS PodCluster, anyIf(pod_namespace, pod != '') AS PodNamespace, anyIf(pod, pod != '') AS Pod, uniqExactIf(host, host != '') AS HostCount, anyIf(host, host != '') AS Host, uniqExactIf((host, process, pid), process != '' AND pid != '') AS ProcessCount, anyIf(host, process != '' AND pid != '') AS ProcessHost, anyIf(process, process != '' AND pid != '') AS Process, anyIf(route_process, process != '' AND pid != '') AS ProcessRoute, anyIf(pid, process != '' AND pid != '') AS Pid, multiIf(ServiceCount = 0, 'none', ServiceCount = 1, 'one', 'many') AS ServiceKind, multiIf(PodCount = 0, 'none', PodCount = 1, 'one', 'many') AS PodKind, multiIf(HostCount = 0, 'none', HostCount = 1, 'one', 'many') AS HostKind, multiIf(ProcessCount = 0, 'none', ProcessCount = 1, 'one', 'many') AS ProcessKind FROM frame_costs"
+                }
+              },
+              "@block/case": {
+                "lookup": {
+                  "from": {
+                    "@expr/get": "subject"
+                  },
+                  "cases": {
+                    "frame": {
+                      "@block/kv": {
+                        "from": {
+                          "@expr/query": "SELECT s.value AS value, s.self AS self, s.frame_kind AS frame_kind, c.*, e.* FROM selected AS s CROSS JOIN frame_cost AS c CROSS JOIN frame_entity_summary AS e"
+                        },
+                        "columns": [
+                          {
+                            "title": "CPU time",
+                            "value": "value",
+                            "format": {
+                              "duration": {
+                                "input": "seconds"
+                              }
+                            }
+                          },
+                          {
+                            "title": "Self time",
+                            "value": "self",
+                            "format": {
+                              "duration": {
+                                "input": "seconds"
+                              }
+                            }
+                          },
+                          {
+                            "title": "Frame",
+                            "value": "frame_kind"
+                          },
+                          {
+                            "title": "Cost / year",
+                            "value": "CostPerYear",
+                            "format": {
+                              "currency": {
+                                "code": "USD",
+                                "decimals": 2
+                              }
+                            }
+                          },
+                          {
+                            "title": "Self cost / year",
+                            "value": "SelfCostPerYear",
+                            "format": {
+                              "currency": {
+                                "code": "USD",
+                                "decimals": 2
+                              }
+                            }
+                          },
+                          {
+                            "title": "Unpriced CPU",
+                            "value": "UnpricedShare",
+                            "format": "percent"
+                          },
+                          {
+                            "title": "Service",
+                            "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/service_row"
+                          },
+                          {
+                            "title": "Pod",
+                            "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/pod_row"
+                          },
+                          {
+                            "title": "Host",
+                            "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/host_row"
+                          },
+                          {
+                            "title": "Process",
+                            "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/process_row"
+                          }
+                        ],
+                        "chrome": false
+                      }
+                    }
+                  },
+                  "default": {
+                    "@block/kv": {
+                      "from": {
+                        "@expr/query": "SELECT * FROM function_totals CROSS JOIN function_code_summary CROSS JOIN frame_cost CROSS JOIN frame_entity_summary"
+                      },
+                      "columns": [
+                        {
+                          "title": "CPU time",
+                          "value": "CpuTime",
+                          "format": {
+                            "duration": {
+                              "input": "seconds"
+                            }
+                          }
+                        },
+                        {
+                          "title": "Self time",
+                          "value": "SelfTime",
+                          "format": {
+                            "duration": {
+                              "input": "seconds"
+                            }
+                          }
+                        },
+                        {
+                          "title": "Share of CPU",
+                          "value": "CpuShare",
+                          "format": "percent"
+                        },
+                        {
+                          "title": "Cost / year",
+                          "value": "CostPerYear",
+                          "format": {
+                            "currency": {
+                              "code": "USD",
+                              "decimals": 2
+                            }
+                          }
+                        },
+                        {
+                          "title": "Self cost / year",
+                          "value": "SelfCostPerYear",
+                          "format": {
+                            "currency": {
+                              "code": "USD",
+                              "decimals": 2
+                            }
+                          }
+                        },
+                        {
+                          "title": "Unpriced CPU",
+                          "value": "UnpricedShare",
+                          "format": "percent"
+                        },
+                        {
+                          "title": "Source",
+                          "@block/case": {
+                            "lookup": {
+                              "from": {
+                                "@expr/get": "SourceKind"
+                              },
+                              "cases": {
+                                "none": {
+                                  "@block/text": "—"
+                                },
+                                "one": {
+                                  "@block/text": {
+                                    "@expr/get": "Source"
+                                  }
+                                }
+                              },
+                              "default": {
+                                "@block/button": {
+                                  "title": {
+                                    "@expr/handlebars": "{{SourceCount}} sources"
+                                  },
+                                  "variant": "link",
+                                  "click": {
+                                    "@block/drawer": {
+                                      "title": "Sources",
+                                      "size": "lg",
+                                      "@block/table": {
+                                        "from": {
+                                          "@expr/query": "SELECT file AS File, binary AS Binary, sum(weight) AS CpuTime, sum(weight) / sum(sum(weight)) OVER () AS Share FROM function_stacks GROUP BY File, Binary ORDER BY CpuTime DESC"
+                                        },
+                                        "columns": [
+                                          {
+                                            "title": "File",
+                                            "value": "File",
+                                            "description": "Empty when the profiler could not symbolize the frame."
+                                          },
+                                          {
+                                            "title": "Binary",
+                                            "value": "Binary"
+                                          },
+                                          {
+                                            "title": "CPU time",
+                                            "value": "CpuTime",
+                                            "format": {
+                                              "duration": {
+                                                "input": "seconds"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "title": "Share",
+                                            "column": "Share",
+                                            "@block/progress": {
+                                              "value": {
+                                                "@expr/get": "Share"
+                                              }
+                                            },
+                                            "description": "Share of this function's CPU time represented by the listed sources. Each binary has a separate row when several binaries use the same function name."
+                                          }
+                                        ],
+                                        "compact": true,
+                                        "content_height": "auto",
+                                        "empty": "No stack in the window passes through this function."
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "title": "Caller",
+                          "@block/case": {
+                            "lookup": {
+                              "from": {
+                                "@expr/get": "CallerKind"
+                              },
+                              "cases": {
+                                "none": {
+                                  "@block/text": "None"
+                                },
+                                "one": {
+                                  "@block/text": {
+                                    "@expr/get": "Caller"
+                                  }
+                                }
+                              },
+                              "default": {
+                                "@block/button": {
+                                  "title": {
+                                    "@expr/handlebars": "{{CallerCount}} callers"
+                                  },
+                                  "variant": "link",
+                                  "click": {
+                                    "@block/drawer": {
+                                      "title": "Callers",
+                                      "size": "lg",
+                                      "@block/table": {
+                                        "from": {
+                                          "@expr/query": "SELECT caller AS Caller, sum(weight) AS CpuTime, sum(weight) / sum(sum(weight)) OVER () AS Share FROM function_stacks WHERE caller != '' GROUP BY Caller ORDER BY CpuTime DESC"
+                                        },
+                                        "columns": [
+                                          {
+                                            "title": "Caller",
+                                            "value": "Caller"
+                                          },
+                                          {
+                                            "title": "CPU time",
+                                            "value": "CpuTime",
+                                            "format": {
+                                              "duration": {
+                                                "input": "seconds"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "title": "Share",
+                                            "column": "Share",
+                                            "@block/progress": {
+                                              "value": {
+                                                "@expr/get": "Share"
+                                              }
+                                            },
+                                            "description": "Share of the CPU time of the listed calls to this function, including callees."
+                                          }
+                                        ],
+                                        "compact": true,
+                                        "content_height": "auto",
+                                        "empty": "This function is only at the root of its stacks."
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "title": "Callee",
+                          "@block/case": {
+                            "lookup": {
+                              "from": {
+                                "@expr/get": "CalleeKind"
+                              },
+                              "cases": {
+                                "none": {
+                                  "@block/text": "None"
+                                },
+                                "one": {
+                                  "@block/text": {
+                                    "@expr/get": "Callee"
+                                  }
+                                }
+                              },
+                              "default": {
+                                "@block/button": {
+                                  "title": {
+                                    "@expr/handlebars": "{{CalleeCount}} callees"
+                                  },
+                                  "variant": "link",
+                                  "click": {
+                                    "@block/drawer": {
+                                      "title": "Callees",
+                                      "size": "lg",
+                                      "@block/table": {
+                                        "from": {
+                                          "@expr/query": "SELECT callee AS Callee, sum(weight) AS CpuTime, sum(weight) / sum(sum(weight)) OVER () AS Share FROM function_stacks WHERE callee != '' GROUP BY Callee ORDER BY CpuTime DESC"
+                                        },
+                                        "columns": [
+                                          {
+                                            "title": "Callee",
+                                            "value": "Callee"
+                                          },
+                                          {
+                                            "title": "CPU time",
+                                            "value": "CpuTime",
+                                            "format": {
+                                              "duration": {
+                                                "input": "seconds"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "title": "Share",
+                                            "column": "Share",
+                                            "@block/progress": {
+                                              "value": {
+                                                "@expr/get": "Share"
+                                              }
+                                            },
+                                            "description": "Share of the CPU time of the listed callees, including their callees."
+                                          }
+                                        ],
+                                        "compact": true,
+                                        "content_height": "auto",
+                                        "empty": "This function calls no other function on CPU."
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "title": "Service",
+                          "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/service_row"
+                        },
+                        {
+                          "title": "Pod",
+                          "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/pod_row"
+                        },
+                        {
+                          "title": "Host",
+                          "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/host_row"
+                        },
+                        {
+                          "title": "Process",
+                          "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/process_row"
+                        }
+                      ],
+                      "chrome": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "service_row": {
+        "reference": {
+          "@block/case": {
+            "lookup": {
+              "from": {
+                "@expr/get": "ServiceKind"
+              },
+              "cases": {
+                "none": {
+                  "@block/text": "—"
+                },
+                "one": {
+                  "@block/link": {
+                    "route": {
+                      "route": "@opentelemetry/services/{ServiceName}",
+                      "params": {
+                        "ServiceName": {
+                          "@expr/get": "Service"
+                        }
+                      },
+                      "text": {
+                        "@expr/get": "Service"
+                      }
+                    }
+                  }
+                }
+              },
+              "default": {
+                "@block/button": {
+                  "title": {
+                    "@expr/handlebars": "{{ServiceCount}} services"
+                  },
+                  "variant": "link",
+                  "click": {
+                    "@block/drawer": {
+                      "title": "Services",
+                      "size": "lg",
+                      "@block/table": {
+                        "from": {
+                          "@expr/query": "SELECT service AS Service, sum(cpu_seconds) AS CpuTime, sum(cost_usd) * 31536000000 / _time_range AS CostPerYear, sum(cpu_seconds) / sum(sum(cpu_seconds)) OVER () AS Share FROM frame_costs WHERE service != '' GROUP BY service ORDER BY CpuTime DESC"
+                        },
+                        "columns": [
+                          {
+                            "title": "Service",
+                            "column": "Service",
+                            "@block/link": {
+                              "route": {
+                                "route": "@opentelemetry/services/{ServiceName}",
+                                "params": {
+                                  "ServiceName": {
+                                    "@expr/get": "Service"
+                                  }
+                                },
+                                "text": {
+                                  "@expr/get": "Service"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "title": "CPU time",
+                            "value": "CpuTime",
+                            "format": {
+                              "duration": {
+                                "input": "seconds"
+                              }
+                            }
+                          },
+                          {
+                            "title": "Cost / year",
+                            "value": "CostPerYear",
+                            "format": {
+                              "currency": {
+                                "code": "USD",
+                                "decimals": 2
+                              }
+                            }
+                          },
+                          {
+                            "title": "Share",
+                            "column": "Share",
+                            "@block/progress": {
+                              "value": {
+                                "@expr/get": "Share"
+                              }
+                            },
+                            "description": {
+                              "@expr/handlebars": "Share of the CPU time of the listed services in this {{subject}}."
+                            }
+                          }
+                        ],
+                        "compact": true,
+                        "content_height": "auto",
+                        "empty": {
+                          "@expr/handlebars": "No stack through this {{subject}} names a service."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "pod_row": {
+        "reference": {
+          "@block/case": {
+            "lookup": {
+              "from": {
+                "@expr/get": "PodKind"
+              },
+              "cases": {
+                "none": {
+                  "@block/text": "—"
+                },
+                "one": {
+                  "@block/link": {
+                    "route": {
+                      "route": "@opentelemetry/k8s/{K8sClusterName}/namespaces/{K8sNamespaceName}/pods/{K8sPodName}",
+                      "params": {
+                        "K8sClusterName": {
+                          "@expr/get": "PodCluster"
+                        },
+                        "K8sNamespaceName": {
+                          "@expr/get": "PodNamespace"
+                        },
+                        "K8sPodName": {
+                          "@expr/get": "Pod"
+                        }
+                      },
+                      "text": {
+                        "@expr/get": "Pod"
+                      }
+                    }
+                  }
+                }
+              },
+              "default": {
+                "@block/button": {
+                  "title": {
+                    "@expr/handlebars": "{{PodCount}} pods"
+                  },
+                  "variant": "link",
+                  "click": {
+                    "@block/drawer": {
+                      "title": "Pods",
+                      "size": "lg",
+                      "@block/table": {
+                        "from": {
+                          "@expr/query": "SELECT pod_cluster AS Cluster, pod_namespace AS Namespace, pod AS Pod, sum(cpu_seconds) AS CpuTime, sum(cost_usd) * 31536000000 / _time_range AS CostPerYear, sum(cpu_seconds) / sum(sum(cpu_seconds)) OVER () AS Share FROM frame_costs WHERE pod != '' GROUP BY pod_cluster, pod_namespace, pod ORDER BY CpuTime DESC"
+                        },
+                        "columns": [
+                          {
+                            "title": "Pod",
+                            "column": "Pod",
+                            "@block/link": {
+                              "route": {
+                                "route": "@opentelemetry/k8s/{K8sClusterName}/namespaces/{K8sNamespaceName}/pods/{K8sPodName}",
+                                "params": {
+                                  "K8sClusterName": {
+                                    "@expr/get": "Cluster"
+                                  },
+                                  "K8sNamespaceName": {
+                                    "@expr/get": "Namespace"
+                                  },
+                                  "K8sPodName": {
+                                    "@expr/get": "Pod"
+                                  }
+                                },
+                                "text": {
+                                  "@expr/get": "Pod"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "title": "CPU time",
+                            "value": "CpuTime",
+                            "format": {
+                              "duration": {
+                                "input": "seconds"
+                              }
+                            }
+                          },
+                          {
+                            "title": "Cost / year",
+                            "value": "CostPerYear",
+                            "format": {
+                              "currency": {
+                                "code": "USD",
+                                "decimals": 2
+                              }
+                            }
+                          },
+                          {
+                            "title": "Share",
+                            "column": "Share",
+                            "@block/progress": {
+                              "value": {
+                                "@expr/get": "Share"
+                              }
+                            },
+                            "description": {
+                              "@expr/handlebars": "Share of the CPU time of the listed pods in this {{subject}}."
+                            }
+                          }
+                        ],
+                        "compact": true,
+                        "content_height": "auto",
+                        "empty": {
+                          "@expr/handlebars": "No stack through this {{subject}} comes from a pod."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "host_row": {
+        "reference": {
+          "@block/case": {
+            "lookup": {
+              "from": {
+                "@expr/get": "HostKind"
+              },
+              "cases": {
+                "none": {
+                  "@block/text": "—"
+                },
+                "one": {
+                  "@block/link": {
+                    "route": {
+                      "route": "@opentelemetry/hosts/{HostName}",
+                      "params": {
+                        "HostName": {
+                          "@expr/get": "Host"
+                        }
+                      },
+                      "text": {
+                        "@expr/get": "Host"
+                      }
+                    }
+                  }
+                }
+              },
+              "default": {
+                "@block/button": {
+                  "title": {
+                    "@expr/handlebars": "{{HostCount}} hosts"
+                  },
+                  "variant": "link",
+                  "click": {
+                    "@block/drawer": {
+                      "title": "Hosts",
+                      "size": "lg",
+                      "@block/table": {
+                        "from": {
+                          "@expr/query": "SELECT host AS Host, sum(source_cpu_seconds) AS CpuTime, sum(source_cost_usd) * 31536000000 / _time_range AS CostPerYear, argMax(price_source, source_cpu_seconds) AS Price, sum(source_cpu_seconds) / sum(sum(source_cpu_seconds)) OVER () AS Share FROM (SELECT host, price_source, sum(cpu_seconds) AS source_cpu_seconds, sum(cost_usd) AS source_cost_usd FROM frame_costs WHERE host != '' GROUP BY host, price_source) GROUP BY host ORDER BY CpuTime DESC"
+                        },
+                        "columns": [
+                          {
+                            "title": "Host",
+                            "column": "Host",
+                            "@block/link": {
+                              "route": {
+                                "route": "@opentelemetry/hosts/{HostName}",
+                                "params": {
+                                  "HostName": {
+                                    "@expr/get": "Host"
+                                  }
+                                },
+                                "text": {
+                                  "@expr/get": "Host"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "title": "CPU time",
+                            "value": "CpuTime",
+                            "format": {
+                              "duration": {
+                                "input": "seconds"
+                              }
+                            }
+                          },
+                          {
+                            "title": "Cost / year",
+                            "value": "CostPerYear",
+                            "format": {
+                              "currency": {
+                                "code": "USD",
+                                "decimals": 2
+                              }
+                            }
+                          },
+                          {
+                            "title": "Price",
+                            "value": "Price",
+                            "description": "The instance family and region whose price applies to most of the host's CPU time, or why the host has no price."
+                          },
+                          {
+                            "title": "Share",
+                            "column": "Share",
+                            "@block/progress": {
+                              "value": {
+                                "@expr/get": "Share"
+                              }
+                            },
+                            "description": {
+                              "@expr/handlebars": "Share of the CPU time of the listed hosts in this {{subject}}."
+                            }
+                          }
+                        ],
+                        "compact": true,
+                        "content_height": "auto",
+                        "empty": {
+                          "@expr/handlebars": "No stack through this {{subject}} names a host."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "process_row": {
+        "reference": {
+          "@block/case": {
+            "lookup": {
+              "from": {
+                "@expr/get": "ProcessKind"
+              },
+              "cases": {
+                "none": {
+                  "@block/text": "—"
+                },
+                "one": {
+                  "@block/link": {
+                    "route": {
+                      "route": "@opentelemetry/hosts/{HostName}/processes/{ProcessName}/{ProcessPid}",
+                      "params": {
+                        "HostName": {
+                          "@expr/get": "ProcessHost"
+                        },
+                        "ProcessName": {
+                          "@expr/get": "ProcessRoute"
+                        },
+                        "ProcessPid": {
+                          "@expr/get": "Pid"
+                        }
+                      },
+                      "text": {
+                        "@expr/handlebars": "{{ProcessRoute}} · {{Pid}}"
+                      }
+                    }
+                  }
+                }
+              },
+              "default": {
+                "@block/button": {
+                  "title": {
+                    "@expr/handlebars": "{{ProcessCount}} processes"
+                  },
+                  "variant": "link",
+                  "click": {
+                    "@block/drawer": {
+                      "title": "Processes",
+                      "size": "lg",
+                      "@block/table": {
+                        "from": {
+                          "@expr/query": "SELECT host AS Host, process AS Process, pid AS Pid, any(route_process) AS RouteProcess, any(service) AS Service, sum(cpu_seconds) AS CpuTime, sum(cost_usd) * 31536000000 / _time_range AS CostPerYear, sum(cpu_seconds) / sum(sum(cpu_seconds)) OVER () AS Share FROM frame_costs WHERE process != '' AND pid != '' GROUP BY host, process, pid ORDER BY CpuTime DESC"
+                        },
+                        "columns": [
+                          {
+                            "title": "Process",
+                            "column": "Process",
+                            "@block/link": {
+                              "route": {
+                                "route": "@opentelemetry/hosts/{HostName}/processes/{ProcessName}/{ProcessPid}",
+                                "params": {
+                                  "HostName": {
+                                    "@expr/get": "Host"
+                                  },
+                                  "ProcessName": {
+                                    "@expr/get": "RouteProcess"
+                                  },
+                                  "ProcessPid": {
+                                    "@expr/get": "Pid"
+                                  }
+                                },
+                                "text": {
+                                  "@expr/handlebars": "{{RouteProcess}} · {{Pid}}"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "title": "Service",
+                            "value": "Service"
+                          },
+                          {
+                            "title": "Host",
+                            "value": "Host"
+                          },
+                          {
+                            "title": "CPU time",
+                            "value": "CpuTime",
+                            "format": {
+                              "duration": {
+                                "input": "seconds"
+                              }
+                            }
+                          },
+                          {
+                            "title": "Cost / year",
+                            "value": "CostPerYear",
+                            "format": {
+                              "currency": {
+                                "code": "USD",
+                                "decimals": 2
+                              }
+                            }
+                          },
+                          {
+                            "title": "Share",
+                            "column": "Share",
+                            "@block/progress": {
+                              "value": {
+                                "@expr/get": "Share"
+                              }
+                            },
+                            "description": {
+                              "@expr/handlebars": "Share of the CPU time of the listed processes in this {{subject}}."
+                            }
+                          }
+                        ],
+                        "compact": true,
+                        "content_height": "auto",
+                        "empty": {
+                          "@expr/handlebars": "No stack through this {{subject}} names a process."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "surface": {
+        "reference": {
+          "@block/column": {
+            "items": [
+              {
+                "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/cpu_cores"
+              },
+              {
+                "@block/grid": {
+                  "cols": 12,
+                  "default_rows": 1,
+                  "row_height": "135r",
+                  "items": [
+                    {
+                      "cols": 8,
+                      "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/flame_graph"
+                    },
+                    {
+                      "cols": 4,
+                      "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/top_self"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "body": {
+        "partial": {
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "frame_link": {
+                "type": "string",
+                "enum": ["service", "none"],
+                "description": "`service` links a frame to its service when all stacks through the frame come from one service. `none` disables service links for a page that shows one service.",
+                "default": "service"
+              }
+            }
+          },
+          "template": {
+            "@block/context": {
+              "extend": {
+                "profile_nodes": {
+                  "@expr/case": {
+                    "lookup": {
+                      "from": {
+                        "@expr/get": "frame_link"
+                      },
+                      "cases": {
+                        "none": {
+                          "@expr/use": "@frames/@opentelemetry/tabs/profile.templates.json#/expr/profile_nodes"
+                        }
+                      },
+                      "default": {
+                        "@expr/use": "@frames/@opentelemetry/tabs/profile.templates.json#/expr/profile_nodes_by_service"
+                      }
+                    }
+                  }
+                }
+              },
+              "block": {
+                "@block/context": {
+                  "extend": {
+                    "profile_probe": {
+                      "@expr/query": {
+                        "from": "profile_nodes",
+                        "select": {
+                          "as": {
+                            "HasStacks": "if(count() > 0, 'yes', 'no')"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "block": {
+                    "@block/case": {
+                      "lookup": {
+                        "from": {
+                          "@expr/get": "profile_probe.HasStacks"
+                        },
+                        "cases": {
+                          "no": {
+                            "@block/case": {
+                              "lookup": {
+                                "from": {
+                                  "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/collects_profiles"
+                                },
+                                "cases": {
+                                  "true": {
+                                    "@block/panel": {
+                                      "title": "No CPU profiles in this window",
+                                      "@block/text": "No on-CPU profile samples matched this time range and its filters. A profiler, such as the OpenTelemetry eBPF profiler, must send profiles to a collector with a profiles pipeline. Service pages require profile rows with a service name. The eBPF profiler sets service.name when a process sets OTEL_SERVICE_NAME or OTEL_RESOURCE_ATTRIBUTES, or publishes an OpenTelemetry process context."
+                                    }
+                                  }
+                                },
+                                "default": {
+                                  "@block/panel": {
+                                    "title": "Profiles are not enabled",
+                                    "@block/text": "This project does not collect profiles. To enable profiles, set collect.signals.profiles to true in noemata.json, restart the managed collector with noemata compose stop and noemata compose up, and then publish. An external collector must run a profiles pipeline that writes to ClickHouse before you publish. A profiler, such as the OpenTelemetry eBPF profiler, must send the profiles."
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "default": {
+                          "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/surface"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

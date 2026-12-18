@@ -19,7 +19,7 @@
             "select": [
               {
                 "as": {
-                  "Title": "ThreadLabel"
+                  "Title": "coalesce(nullif(ThreadTitle, ''), concat('Thread ', right({SessionId:String}, 8)))"
                 }
               }
             ],
@@ -30,8 +30,15 @@
       "thread_basics": {
         "reference": {
           "@expr/unbound_query": {
-            "from": "transcripts",
-            "select": ["LastActive", "OpenSeconds", "ThreadTurnCount", "ThreadMessageCount"],
+            "from": "threads",
+            "select": [
+              "LastActive",
+              "OpenSeconds",
+              "TranscriptTurnCount",
+              "TranscriptMessageCount",
+              "ThreadTokens",
+              "ConversationState"
+            ],
             "where": "SessionId = {SessionId:String}"
           }
         }
@@ -68,7 +75,13 @@
       "visible_thread_titles": {
         "reference": {
           "@expr/unbound_query": {
-            "from": "visible",
+            "from": {
+              "query": {
+                "from": "visible",
+                "select": ["SessionId"],
+                "group_by": "SessionId"
+              }
+            },
             "as": "v",
             "left_join": {
               "from": {
@@ -93,7 +106,7 @@
               "v.SessionId",
               {
                 "as": {
-                  "Title": "coalesce(nullif(t.IndexedTitle, ''), 'Untitled thread')"
+                  "Title": "coalesce(nullif(t.IndexedTitle, ''), concat('Thread ', right(v.SessionId, 8)))"
                 }
               }
             ]
@@ -104,49 +117,551 @@
         "reference": {
           "@expr/query": {
             "from": {
-              "query": {
-                "from": "native_events",
-                "where": "EventName = 'codex.sse_event' AND EventKind = 'response.completed' AND ErrorMessage = ''",
-                "select": [
-                  "Timestamp",
-                  "SessionId",
-                  "Model",
-                  "ServiceTier",
-                  "AuthMode",
-                  "InputTokens",
-                  "CachedInputTokens",
-                  "CacheWriteTokens",
-                  "OutputTokens"
-                ]
-              }
-            },
-            "as": "response",
-            "left_join": {
-              "from": {
-                "@expr/from_arrow": {
-                  "file": "./llm_pricing.arrow"
+              "@expr/use": {
+                "ref": "#/expr/priced_responses",
+                "params": {
+                  "transform": {
+                    "expand": {
+                      "value": 0,
+                      "unit": "hours"
+                    }
+                  }
                 }
-              },
-              "as": "price",
-              "on": "price.model = response.Model AND price.service_tier = response.ServiceTier AND (price.valid_from IS NULL OR toDate(response.Timestamp) >= price.valid_from) AND (price.valid_until IS NULL OR toDate(response.Timestamp) < price.valid_until)"
-            },
-            "select": {
-              "as": {
-                "SessionId": "response.SessionId",
-                "Model": "response.Model",
-                "ServiceTier": "response.ServiceTier",
-                "AuthMode": "response.AuthMode",
-                "Responses": "count()",
-                "PricedResponses": "countIf(price.model IS NOT NULL)",
-                "LongContextResponses": "countIf(price.long_context_above_input_tokens IS NOT NULL AND response.InputTokens > price.long_context_above_input_tokens)",
-                "EstimatedCostUsd": "sumIf((greatest(toFloat64(ifNull(response.InputTokens, 0)) - ifNull(response.CachedInputTokens, 0) - ifNull(response.CacheWriteTokens, 0), 0) * if(price.long_context_above_input_tokens IS NOT NULL AND response.InputTokens > price.long_context_above_input_tokens, price.long_input, price.input) + ifNull(response.CachedInputTokens, 0) * if(price.long_context_above_input_tokens IS NOT NULL AND response.InputTokens > price.long_context_above_input_tokens, price.long_cached_input, price.cached_input) + ifNull(response.CacheWriteTokens, 0) * if(price.long_context_above_input_tokens IS NOT NULL AND response.InputTokens > price.long_context_above_input_tokens, coalesce(price.long_cache_write, price.long_input), coalesce(price.cache_write, price.input)) + ifNull(response.OutputTokens, 0) * if(price.long_context_above_input_tokens IS NOT NULL AND response.InputTokens > price.long_context_above_input_tokens, price.long_output, price.output)) / 1000000, price.model IS NOT NULL)"
               }
             },
-            "group_by": ["SessionId", "Model", "ServiceTier", "AuthMode"],
+            "select": [
+              "SessionId",
+              "UserEmail",
+              "Model",
+              "ServiceTier",
+              "AuthMode",
+              {
+                "as": {
+                  "Responses": "count()",
+                  "PricedResponses": "countIf(IsPriced)",
+                  "LongContextResponses": "countIf(IsLongContext)",
+                  "EstimatedCostUsd": "sum(ResponseCostUsd)"
+                }
+              }
+            ],
+            "group_by": ["SessionId", "UserEmail", "Model", "ServiceTier", "AuthMode"],
             "settings": {
               "clickhouse": {
                 "query_plan_direct_read_from_text_index": 0
               }
+            }
+          }
+        }
+      },
+      "request_sequence": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "query": {
+                  "from": {
+                    "query": {
+                      "from": {
+                        "query": {
+                          "from": "response_records",
+                          "timerange": {
+                            "transform": {
+                              "expand": {
+                                "value": 3,
+                                "unit": "days"
+                              }
+                            }
+                          },
+                          "select": [
+                            "Timestamp",
+                            "Ordinal",
+                            "SessionId",
+                            "UserEmail",
+                            "OrganizationId",
+                            "Surface",
+                            "AppVersion",
+                            "IsResponseRecord",
+                            "IsCompactionRecord",
+                            "RecordTurnId",
+                            "RootTurnId",
+                            "ResponseId",
+                            "RecordInputTokens",
+                            "RecordCachedInputTokens",
+                            "RecordCacheWriteTokens",
+                            "RecordOutputTokens",
+                            "RecordModel",
+                            "RecordEffort",
+                            "RecordServiceTier",
+                            "ResponseTokenKey"
+                          ]
+                        }
+                      },
+                      "select": [
+                        "Timestamp",
+                        "Ordinal",
+                        "SessionId",
+                        "UserEmail",
+                        "OrganizationId",
+                        "Surface",
+                        "AppVersion",
+                        "IsResponseRecord",
+                        "IsCompactionRecord",
+                        "RecordTurnId",
+                        "RootTurnId",
+                        "ResponseId",
+                        "RecordInputTokens",
+                        "RecordCachedInputTokens",
+                        "RecordCacheWriteTokens",
+                        "RecordOutputTokens",
+                        "RecordServiceTier",
+                        {
+                          "as": {
+                            "ResponseModel": "coalesce(nullif(RecordModel, ''), anyIf(RecordModel, RecordModel != '') OVER (PARTITION BY SessionId, RecordTurnId))",
+                            "ReasoningEffort": "anyIf(RecordEffort, RecordEffort != '') OVER (PARTITION BY SessionId, RecordTurnId)",
+                            "MatchedServiceTiers": "groupUniqArrayIf(2)(RecordServiceTier, RecordServiceTier != '') OVER (PARTITION BY SessionId, ResponseTokenKey ORDER BY toUnixTimestamp64Milli(Timestamp) RANGE BETWEEN 1000 PRECEDING AND 1000 FOLLOWING)"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "select": [
+                    "Timestamp",
+                    "Ordinal",
+                    "SessionId",
+                    "UserEmail",
+                    "OrganizationId",
+                    "Surface",
+                    "AppVersion",
+                    "IsResponseRecord",
+                    "IsCompactionRecord",
+                    "RecordTurnId",
+                    "RootTurnId",
+                    "ResponseId",
+                    "RecordInputTokens",
+                    "RecordCachedInputTokens",
+                    "RecordCacheWriteTokens",
+                    "RecordOutputTokens",
+                    "ResponseModel",
+                    "ReasoningEffort",
+                    {
+                      "as": {
+                        "ResponseServiceTier": "coalesce(if(length(MatchedServiceTiers) = 1, MatchedServiceTiers[1], NULL), nullif(argMaxIf(RecordServiceTier, Timestamp, RecordServiceTier != '') OVER (PARTITION BY SessionId, ResponseModel ORDER BY Timestamp ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW), ''), nullif(argMinIf(RecordServiceTier, Timestamp, RecordServiceTier != '') OVER (PARTITION BY SessionId, ResponseModel), ''), 'standard')"
+                      }
+                    }
+                  ]
+                }
+              },
+              "as": "record",
+              "left_join": {
+                "from": {
+                  "@expr/from_arrow": {
+                    "file": "./llm_pricing.arrow"
+                  }
+                },
+                "as": "price",
+                "on": "price.model = record.ResponseModel AND price.service_tier = record.ResponseServiceTier AND (price.valid_from IS NULL OR toDate(record.Timestamp) >= price.valid_from) AND (price.valid_until IS NULL OR toDate(record.Timestamp) < price.valid_until)"
+              },
+              "where": "record.IsResponseRecord OR record.IsCompactionRecord",
+              "select": {
+                "as": {
+                  "Timestamp": "record.Timestamp",
+                  "Ordinal": "record.Ordinal",
+                  "SessionId": "record.SessionId",
+                  "UserEmail": "record.UserEmail",
+                  "OrganizationId": "record.OrganizationId",
+                  "Surface": "record.Surface",
+                  "AppVersion": "record.AppVersion",
+                  "IsResponseRecord": "record.IsResponseRecord",
+                  "IsCompactionRecord": "record.IsCompactionRecord",
+                  "RecordTurnId": "record.RecordTurnId",
+                  "RootTurnId": "record.RootTurnId",
+                  "ResponseId": "record.ResponseId",
+                  "RecordInputTokens": "record.RecordInputTokens",
+                  "RecordCachedInputTokens": "record.RecordCachedInputTokens",
+                  "RecordCacheWriteTokens": "record.RecordCacheWriteTokens",
+                  "RecordOutputTokens": "record.RecordOutputTokens",
+                  "ResponseModel": "record.ResponseModel",
+                  "ReasoningEffort": "record.ReasoningEffort",
+                  "ResponseServiceTier": "record.ResponseServiceTier",
+                  "InputPrice": "if(price.long_context_above_input_tokens IS NOT NULL AND record.RecordInputTokens > price.long_context_above_input_tokens, price.long_input, price.input) / 1000000",
+                  "CachedInputPrice": "if(price.long_context_above_input_tokens IS NOT NULL AND record.RecordInputTokens > price.long_context_above_input_tokens, price.long_cached_input, price.cached_input) / 1000000",
+                  "CacheWritePrice": "if(price.long_context_above_input_tokens IS NOT NULL AND record.RecordInputTokens > price.long_context_above_input_tokens, coalesce(price.long_cache_write, price.long_input), coalesce(price.cache_write, price.input)) / 1000000",
+                  "OutputPrice": "if(price.long_context_above_input_tokens IS NOT NULL AND record.RecordInputTokens > price.long_context_above_input_tokens, price.long_output, price.output) / 1000000"
+                }
+              }
+            }
+          }
+        }
+      },
+      "conversation_requests": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "query": {
+                  "from": {
+                    "@expr/use": "#/expr/request_sequence"
+                  },
+                  "select": [
+                    "*",
+                    {
+                      "as": {
+                        "Previous": "maxIf((Timestamp, Ordinal, coalesce(RecordInputTokens, 0), ResponseModel), IsResponseRecord) OVER (PARTITION BY SessionId ORDER BY Timestamp, Ordinal ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)",
+                        "LastCompactionAt": "maxIf(Timestamp, IsCompactionRecord) OVER (PARTITION BY SessionId ORDER BY Timestamp, Ordinal ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)"
+                      }
+                    }
+                  ]
+                }
+              },
+              "with": {
+                "HasPrevious": {
+                  "cse": "Previous.3 > 0"
+                },
+                "UncachedInputTokens": {
+                  "cse": "greatest(toInt64(coalesce(RecordInputTokens, 0)) - toInt64(coalesce(RecordCachedInputTokens, 0)) - toInt64(coalesce(RecordCacheWriteTokens, 0)), 0)"
+                },
+                "LostTokens": {
+                  "cse": "toInt64(least(Previous.3, coalesce(RecordInputTokens, 0))) - toInt64(coalesce(RecordCachedInputTokens, 0))"
+                }
+              },
+              "where": "IsResponseRecord AND Timestamp >= fromUnixTimestamp64Milli(_time_start) AND Timestamp < fromUnixTimestamp64Milli(_time_end)",
+              "select": [
+                "Timestamp",
+                "SessionId",
+                "UserEmail",
+                "OrganizationId",
+                "Surface",
+                "AppVersion",
+                "RecordTurnId",
+                "RootTurnId",
+                "ResponseId",
+                "ReasoningEffort",
+                "ResponseServiceTier",
+                {
+                  "as": {
+                    "RequestClass": "if(RecordTurnId = RootTurnId, 'main', 'agent')",
+                    "ModelFamily": "ResponseModel",
+                    "PromptTokens": "coalesce(RecordInputTokens, 0)",
+                    "IdleBeforeSeconds": "if(HasPrevious, dateDiff('millisecond', Previous.1, Timestamp) / 1000, NULL)",
+                    "InputCost": "UncachedInputTokens * InputPrice",
+                    "CacheWriteCost": "coalesce(RecordCacheWriteTokens, 0) * CacheWritePrice",
+                    "CacheReadCost": "coalesce(RecordCachedInputTokens, 0) * CachedInputPrice",
+                    "OutputCost": "coalesce(RecordOutputTokens, 0) * OutputPrice",
+                    "EstimatedCostUsd": "InputCost + CacheWriteCost + CacheReadCost + OutputCost",
+                    "CacheOutcome": "multiIf(NOT HasPrevious, 'first', LostTokens < 2000 OR LostTokens <= 0.05 * least(Previous.3, PromptTokens), 'hit', LastCompactionAt >= Previous.1, 'compacted', 'miss')",
+                    "CacheMissCause": "multiIf(CacheOutcome != 'miss', '', ResponseModel != Previous.4, 'model_changed', IdleBeforeSeconds >= 3600, 'idle_over_1h', 'unknown')",
+                    "RebuiltTokens": "if(CacheOutcome = 'miss', LostTokens, 0)",
+                    "RebuildCost": "if(CacheOutcome = 'miss', LostTokens * (if(coalesce(RecordCacheWriteTokens, 0) > 0, CacheWritePrice, InputPrice) - CachedInputPrice), 0)"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "cache_misses": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "@expr/use": "#/expr/conversation_requests"
+              },
+              "where": "CacheOutcome = 'miss'",
+              "select": ["*"]
+            }
+          }
+        }
+      },
+      "turns": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "query": {
+                  "from": {
+                    "query": {
+                      "from": {
+                        "query": {
+                          "from": {
+                            "@expr/use": "#/expr/request_sequence"
+                          },
+                          "where": "IsResponseRecord AND RootTurnId != ''",
+                          "select": [
+                            "*",
+                            {
+                              "as": {
+                                "IsMain": "RecordTurnId = RootTurnId",
+                                "UncachedInput": "greatest(toInt64(coalesce(RecordInputTokens, 0)) - toInt64(coalesce(RecordCachedInputTokens, 0)) - toInt64(coalesce(RecordCacheWriteTokens, 0)), 0)",
+                                "ResponseCost": "UncachedInput * InputPrice + coalesce(RecordCacheWriteTokens, 0) * CacheWritePrice + coalesce(RecordCachedInputTokens, 0) * CachedInputPrice + coalesce(RecordOutputTokens, 0) * OutputPrice"
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "select": [
+                        "RootTurnId",
+                        {
+                          "as": {
+                            "RootSessionId": "coalesce(nullif(anyIf(SessionId, IsMain), ''), any(SessionId))",
+                            "TurnUserEmail": "any(UserEmail)",
+                            "TurnOrganizationId": "any(OrganizationId)",
+                            "TurnSurface": "any(Surface)",
+                            "TurnAppVersion": "any(AppVersion)",
+                            "TurnStart": "min(Timestamp)",
+                            "TurnEnd": "max(Timestamp)",
+                            "LastMainRequestAt": "maxIf(Timestamp, IsMain)",
+                            "TurnModel": "argMinIf(ResponseModel, Timestamp, IsMain)",
+                            "TurnEffort": "argMinIf(ReasoningEffort, Timestamp, IsMain)",
+                            "ModelFamilies": "arraySort(groupUniqArray(ResponseModel))",
+                            "TurnRequestCount": "toUInt32(count())",
+                            "MainRequestCount": "toUInt32(countIf(IsMain))",
+                            "SubagentCount": "toUInt32(uniqExactIf(SessionId, NOT IsMain))",
+                            "TurnPeakContextTokens": "maxIf(coalesce(RecordInputTokens, 0), IsMain)",
+                            "TurnCost": "sumOrNull(ResponseCost)",
+                            "SubagentCost": "coalesce(sumIf(ResponseCost, NOT IsMain), 0)",
+                            "InputCost": "sum(UncachedInput * InputPrice)",
+                            "CacheWriteCost": "sum(coalesce(RecordCacheWriteTokens, 0) * CacheWritePrice)",
+                            "CacheReadCost": "sum(coalesce(RecordCachedInputTokens, 0) * CachedInputPrice)",
+                            "OutputCost": "sum(coalesce(RecordOutputTokens, 0) * OutputPrice)",
+                            "UnpricedRequestCount": "toUInt32(countIf(ResponseCost IS NULL))"
+                          }
+                        }
+                      ],
+                      "group_by": "RootTurnId"
+                    }
+                  },
+                  "select": [
+                    "*",
+                    {
+                      "as": {
+                        "PreviousMainRequestAt": "max(LastMainRequestAt) OVER (PARTITION BY RootSessionId ORDER BY TurnStart, RootTurnId ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)"
+                      }
+                    }
+                  ]
+                }
+              },
+              "where": "TurnStart >= fromUnixTimestamp64Milli(_time_start) AND TurnStart < fromUnixTimestamp64Milli(_time_end)",
+              "select": [
+                "RootTurnId",
+                "TurnStart",
+                "TurnEnd",
+                "TurnModel",
+                "TurnEffort",
+                "ModelFamilies",
+                "TurnRequestCount",
+                "MainRequestCount",
+                "SubagentCount",
+                "TurnPeakContextTokens",
+                "TurnCost",
+                "SubagentCost",
+                "InputCost",
+                "CacheWriteCost",
+                "CacheReadCost",
+                "OutputCost",
+                "UnpricedRequestCount",
+                {
+                  "as": {
+                    "SessionId": "RootSessionId",
+                    "UserEmail": "TurnUserEmail",
+                    "OrganizationId": "TurnOrganizationId",
+                    "Surface": "TurnSurface",
+                    "AppVersion": "TurnAppVersion",
+                    "IdleBeforeSeconds": "if(toUnixTimestamp(PreviousMainRequestAt) = 0 OR PreviousMainRequestAt > TurnStart, NULL, dateDiff('millisecond', PreviousMainRequestAt, TurnStart) / 1000)"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "compaction_costs": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "query": {
+                  "from": {
+                    "query": {
+                      "from": {
+                        "query": {
+                          "from": {
+                            "@expr/use": "#/expr/request_sequence"
+                          },
+                          "select": [
+                            "*",
+                            {
+                              "as": {
+                                "CompactionIndex": "toUInt32(countIf(IsCompactionRecord) OVER (PARTITION BY SessionId ORDER BY Timestamp, Ordinal ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW))",
+                                "ResponseCost": "((greatest(toInt64(coalesce(RecordInputTokens, 0)) - toInt64(coalesce(RecordCachedInputTokens, 0)) - toInt64(coalesce(RecordCacheWriteTokens, 0)), 0)) * InputPrice + coalesce(RecordCacheWriteTokens, 0) * CacheWritePrice + coalesce(RecordCachedInputTokens, 0) * CachedInputPrice + coalesce(RecordOutputTokens, 0) * OutputPrice)"
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "select": [
+                        "SessionId",
+                        "CompactionIndex",
+                        {
+                          "as": {
+                            "UserEmail": "any(UserEmail)",
+                            "OrganizationId": "any(OrganizationId)",
+                            "Surface": "any(Surface)",
+                            "AppVersion": "any(AppVersion)",
+                            "CompactedAt": "maxIf(Timestamp, IsCompactionRecord)",
+                            "LaterRequestCount": "toUInt32(countIf(IsResponseRecord))",
+                            "FirstRequest": "argMinIf((coalesce(RecordInputTokens, 0), coalesce(RecordCachedInputTokens, 0), InputPrice, CachedInputPrice), (Timestamp, Ordinal), IsResponseRecord)",
+                            "LastRequest": "argMaxIf((coalesce(RecordInputTokens, 0), ResponseCost), (Timestamp, Ordinal), IsResponseRecord)"
+                          }
+                        }
+                      ],
+                      "group_by": ["SessionId", "CompactionIndex"]
+                    }
+                  },
+                  "select": [
+                    "*",
+                    {
+                      "as": {
+                        "CompactionRequest": "lagInFrame(LastRequest) OVER (PARTITION BY SessionId ORDER BY CompactionIndex ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)"
+                      }
+                    }
+                  ]
+                }
+              },
+              "where": "CompactionRequest.1 > 0 AND CompactedAt >= fromUnixTimestamp64Milli(_time_start) AND CompactedAt < fromUnixTimestamp64Milli(_time_end)",
+              "select": [
+                "SessionId",
+                "UserEmail",
+                "OrganizationId",
+                "Surface",
+                "AppVersion",
+                "CompactedAt",
+                "LaterRequestCount",
+                {
+                  "as": {
+                    "SummaryCost": "CompactionRequest.2",
+                    "ContextBeforeTokens": "CompactionRequest.1",
+                    "ContextAfterTokens": "if(LaterRequestCount = 0, NULL, FirstRequest.1)",
+                    "RebuildCost": "coalesce((toInt64(FirstRequest.1) - toInt64(FirstRequest.2)) * (FirstRequest.3 - FirstRequest.4), 0)",
+                    "SavingPerRequest": "if(LaterRequestCount = 0, NULL, greatest(toInt64(CompactionRequest.1) - toInt64(FirstRequest.1), 0) * FirstRequest.4)",
+                    "BreakEvenRequestCount": "ceil((SummaryCost + RebuildCost) / nullif(SavingPerRequest, 0))",
+                    "NetSaving": "coalesce(SavingPerRequest * LaterRequestCount, 0) - SummaryCost - RebuildCost"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "explained_turns": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": {
+                "@expr/use": "#/expr/turns"
+              },
+              "where": "TurnCost > 0",
+              "select": [
+                "*",
+                {
+                  "as": {
+                    "TurnReasons": "arrayStringConcat(arrayFilter(reason -> reason != '', [if(TurnRequestCount >= 50, concat(toString(TurnRequestCount), ' requests'), ''), if(SubagentCost >= 0.25 * TurnCost AND SubagentCount > 0, concat(toString(SubagentCount), if(SubagentCount = 1, ' subagent', ' subagents')), ''), if(IdleBeforeSeconds >= 3600 AND InputCost + CacheWriteCost >= 0.4 * TurnCost, concat('cache rebuilt after ', toString(round(IdleBeforeSeconds / 3600)), 'h idle'), ''), if(OutputCost >= 0.4 * TurnCost, 'large output', ''), if(TurnPeakContextTokens >= 200000, concat(toString(round(TurnPeakContextTokens / 1000)), 'K context'), '')]), ' · ')"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "priced_responses": {
+        "partial": {
+          "parameters": {
+            "type": "object",
+            "description": "One row per completed response with its list-price cost, from native events. `transform` moves the window, such as a shift to the comparison period. An `expand` of 0 hours keeps it.",
+            "properties": {
+              "transform": {
+                "type": "object"
+              }
+            },
+            "required": ["transform"],
+            "additionalProperties": false
+          },
+          "template": {
+            "@expr/struct/query": {
+              "query": {
+                "from": {
+                  "query": {
+                    "from": "native_events",
+                    "where": "EventName = 'codex.sse_event' AND EventKind = 'response.completed' AND ErrorMessage = ''",
+                    "select": [
+                      "Timestamp",
+                      "SessionId",
+                      "UserEmail",
+                      "Model",
+                      "ServiceTier",
+                      "AuthMode",
+                      "InputTokens",
+                      "CachedInputTokens",
+                      "CacheWriteTokens",
+                      "OutputTokens"
+                    ],
+                    "timerange": {
+                      "transform": {
+                        "@expr/get_context": "transform"
+                      }
+                    }
+                  }
+                },
+                "as": "response",
+                "left_join": {
+                  "from": {
+                    "@expr/from_arrow": {
+                      "file": "./llm_pricing.arrow"
+                    }
+                  },
+                  "as": "price",
+                  "on": "price.model = response.Model AND price.service_tier = response.ServiceTier AND (price.valid_from IS NULL OR toDate(response.Timestamp) >= price.valid_from) AND (price.valid_until IS NULL OR toDate(response.Timestamp) < price.valid_until)"
+                },
+                "select": {
+                  "as": {
+                    "Timestamp": "response.Timestamp",
+                    "SessionId": "response.SessionId",
+                    "UserEmail": "response.UserEmail",
+                    "Model": "response.Model",
+                    "ServiceTier": "response.ServiceTier",
+                    "AuthMode": "response.AuthMode",
+                    "IsPriced": "price.model IS NOT NULL",
+                    "IsLongContext": "price.long_context_above_input_tokens IS NOT NULL AND response.InputTokens > price.long_context_above_input_tokens",
+                    "ResponseCostUsd": "if(IsPriced, (greatest(toFloat64(ifNull(response.InputTokens, 0)) - ifNull(response.CachedInputTokens, 0) - ifNull(response.CacheWriteTokens, 0), 0) * if(price.long_context_above_input_tokens IS NOT NULL AND response.InputTokens > price.long_context_above_input_tokens, price.long_input, price.input) + ifNull(response.CachedInputTokens, 0) * if(price.long_context_above_input_tokens IS NOT NULL AND response.InputTokens > price.long_context_above_input_tokens, price.long_cached_input, price.cached_input) + ifNull(response.CacheWriteTokens, 0) * if(price.long_context_above_input_tokens IS NOT NULL AND response.InputTokens > price.long_context_above_input_tokens, coalesce(price.long_cache_write, price.long_input), coalesce(price.cache_write, price.input)) + ifNull(response.OutputTokens, 0) * if(price.long_context_above_input_tokens IS NOT NULL AND response.InputTokens > price.long_context_above_input_tokens, price.long_output, price.output)) / 1000000, 0)",
+                    "ResponseTokens": "ifNull(response.InputTokens, 0) + ifNull(response.OutputTokens, 0)"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "thread_repositories": {
+        "reference": {
+          "@expr/struct/query": {
+            "query": {
+              "from": "session_meta",
+              "timerange": {
+                "transform": {
+                  "expand": {
+                    "value": 30,
+                    "unit": "days"
+                  }
+                }
+              },
+              "select": [
+                "SessionId",
+                {
+                  "as": {
+                    "RepositoryName": "ThreadRepository"
+                  }
+                }
+              ],
+              "group_by": "SessionId"
             }
           }
         }
@@ -231,14 +746,27 @@
         "reference": {
           "@block/case": {
             "lookup": {
-              "from": { "@expr/get": "IsChildThread" },
+              "from": {
+                "@expr/get": "IsChildThread"
+              },
               "cases": {
                 "true": {
-                  "@block/badge": { "color": "info", "title": "child", "variant": "outline" }
+                  "@block/badge": {
+                    "color": "info",
+                    "title": "child",
+                    "variant": "outline"
+                  }
                 }
               },
               "default": {
-                "@block/badge": { "color": "muted", "title": "primary", "variant": "outline" }
+                "@block/badge": {
+                  "color": "muted",
+                  "title": "primary",
+                  "variant": "outline"
+                }
+              },
+              "null": {
+                "@block/fragment": null
               }
             }
           }
@@ -285,11 +813,11 @@
                       },
                       {
                         "title": "Turns",
-                        "value": "ThreadTurnCount"
+                        "value": "TranscriptTurnCount"
                       },
                       {
                         "title": "Messages",
-                        "value": "ThreadMessageCount"
+                        "value": "TranscriptMessageCount"
                       },
                       {
                         "title": "Open time",
@@ -303,7 +831,7 @@
                       {
                         "title": "Tokens",
                         "value": {
-                          "@expr/get": "thread_usage.ThreadTotalTokens"
+                          "@expr/get": "thread_basics.ThreadTokens"
                         },
                         "format": {
                           "number": {
@@ -394,11 +922,12 @@
               },
               "from": {
                 "@expr/query": {
-                  "from": "transcripts",
-                  "select": ["SessionId", "LastActive", "ThreadTurnCount", "ThreadMessageCount"],
+                  "from": "threads",
+                  "select": ["SessionId", "HasTranscript", "LastActive"],
                   "group_by": "SessionId",
                   "order_by": {
                     "by": {
+                      "HasTranscript": "desc",
                       "LastActive": "desc"
                     }
                   }
@@ -436,7 +965,24 @@
                   "from": {
                     "@expr/query": {
                       "from": "token_updates",
-                      "select": ["SessionId", "ThreadTotalTokens", "PeakContextUsed"],
+                      "select": ["SessionId", "PeakContextUsed"],
+                      "where": "SessionId IN (SELECT SessionId FROM visible)",
+                      "group_by": "SessionId"
+                    }
+                  },
+                  "on": "SessionId"
+                },
+                "activity": {
+                  "from": {
+                    "@expr/query": {
+                      "from": "threads",
+                      "select": [
+                        "SessionId",
+                        "TranscriptTurnCount",
+                        "TranscriptMessageCount",
+                        "ThreadResponseCount",
+                        "ThreadTokens"
+                      ],
                       "where": "SessionId IN (SELECT SessionId FROM visible)",
                       "group_by": "SessionId"
                     }
@@ -476,15 +1022,19 @@
                 },
                 {
                   "title": "Turns",
-                  "value": "ThreadTurnCount"
+                  "value": "TranscriptTurnCount"
                 },
                 {
                   "title": "Messages",
-                  "value": "ThreadMessageCount"
+                  "value": "TranscriptMessageCount"
+                },
+                {
+                  "title": "Responses",
+                  "value": "ThreadResponseCount"
                 },
                 {
                   "title": "Tokens",
-                  "value": "ThreadTotalTokens",
+                  "value": "ThreadTokens",
                   "format": {
                     "number": {
                       "compact": true
@@ -498,19 +1048,26 @@
                 }
               ],
               "title": "Threads",
-              "description": "Primary and child threads with transcript activity. Titles, workspace metadata, token totals, and context usage load for the visible rows.",
+              "description": "Threads with a prompt, response, or transcript record in the window. Threads with a transcript come first. Turns, messages, and context come from transcripts and are blank for a thread without one, such as an ephemeral `codex exec` run. Titles come from the session index, and `redact_content` removes them; a thread without one shows its ID.",
               "aside": {
                 "@block/case": {
                   "lookup": {
-                    "from": { "@expr/get": "link_to_all" },
+                    "from": {
+                      "@expr/get": "link_to_all"
+                    },
                     "cases": {
                       "true": {
                         "@block/link": {
-                          "route": { "route": "@codex/threads", "text": "All threads" }
+                          "route": {
+                            "route": "@codex/threads",
+                            "text": "All threads"
+                          }
                         }
                       }
                     },
-                    "default": { "@block/fragment": null }
+                    "default": {
+                      "@block/fragment": null
+                    }
                   }
                 }
               }

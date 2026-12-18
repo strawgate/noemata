@@ -433,11 +433,11 @@ otherwise, expiry rewrites parts.
 
 ## 9. Pack changes
 
-- The `@opentelemetry` pack declares all seven tables the exporter writes:
-  `otel_logs`, `otel_traces`, and `otel_metrics_{sum,gauge,histogram,exponential_histogram,summary}`,
-  with the columns the exporter inserts. With `create_schema: false`, the
-  exporter retries an insert into a missing table without limit, so a table
-  that no view reads is declared too.
+- The `@opentelemetry` pack declares all eight tables the exporter writes:
+  `otel_logs`, `otel_traces`, `otel_metrics_{sum,gauge,histogram,exponential_histogram,summary}`,
+  plus `otel_profiles`, with the columns the exporter inserts. With
+  `create_schema: false`, the exporter retries inserts into missing tables
+  without limit. The pack declares tables even when no view reads them.
 - The metric entries declare the layout the exporter creates since collector
   0.157.0: `MetricName LowCardinality(String)`, `StartTimeUnix` and `TimeUnix`
   `DateTime`, and `Exemplars.TimeUnix Array(DateTime)`. Under `noemata`, a
@@ -457,6 +457,10 @@ otherwise, expiry rewrites parts.
   which the exporter's map indexes do not cover. The two `column` entries
   declare a bloom filter index under `noemata`. Under `collector`, the
   shipped entries plan no statement on an exporter-created table.
+- Under `collector`, `otel_profiles` exists only when the collector runs a
+  profiles pipeline. Unless `collect.signals.profiles` is `true`, the
+  `otel_profiles_empty` inline view replaces the table with `null('<columns>')`,
+  and the `column` entries on `profiles` are disabled.
 - The pack does not declare `otel_traces_trace_id_ts` or its materialized
   view, which the exporter creates with `create_schema: true`. No pack view
   reads the table, and it does not exist under `noemata`.

@@ -384,6 +384,33 @@ describe('compileQuery — the wrapping assembly', () => {
       );
     });
 
+    it('keeps the first reached binding when an unused binding has the same body', () => {
+      const metrics = buildView({
+        tables: {
+          spans: tableBinding({
+            scalars: { Unused: 'count()', Requests: 'count()', Twice: 'Requests * 2' },
+          }),
+        },
+      });
+      expect(sql('SELECT Twice FROM spans', metrics)).toBe(
+        'WITH count() AS Requests, Requests * 2 AS Twice SELECT * FROM (SELECT Twice FROM spans)',
+      );
+    });
+
+    it('projects wildcard dependencies and skips unused internal aliases of physical columns', () => {
+      const metrics = buildView({
+        tables: {
+          samples: tableBinding({
+            scalars: { Rate: 'Value / Seconds' },
+            internalScalars: { Seconds: 'Seconds', Unused: 'Unused' },
+          }),
+        },
+      });
+      expect(sql('SELECT * FROM samples', metrics)).toBe(
+        'WITH samples AS (SELECT *, Value / Seconds AS Rate, Seconds AS Seconds FROM samples) SELECT * FROM (SELECT * FROM samples)',
+      );
+    });
+
     it('lets an output alias take a promoted name: inside the wrap the alias wins', () => {
       expect(sql('SELECT count() * 2 AS Requests FROM spans', view)).toMatchInlineSnapshot(
         `"SELECT count() * 2 AS Requests FROM spans"`,

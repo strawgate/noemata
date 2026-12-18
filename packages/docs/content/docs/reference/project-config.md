@@ -136,6 +136,22 @@ When `schema` is unset, the owner is `noemata`. `noemata publish` records the re
 - **The collector's database.** With `noemata`, a publication creates the tables in `db.clickhouse.<shape>.default_database`. `compose up` fails when `collect.collector.binary.database` names another database. Remove `database`, or set `schema` to `{ "collector": {} }`.
 - **Changing the owner.** `compose up` writes the exporter config on every start. A running collector keeps the value it started with until it restarts.
 
+`signals` selects signals that the project collects in addition to logs, traces, and metrics. `profiles` (default `false`) selects CPU profiles, stored in `otel_profiles` (see [Collect profiles](../connect-data/collect-profiles.md)):
+
+```json
+{
+  "collect": {
+    "collector": { "binary": {} },
+    "signals": { "profiles": true }
+  }
+}
+```
+
+- **A `binary` collector.** `true` adds a `profiles` pipeline to the generated config and starts the collector with `--feature-gates=+service.profilesSupport`. `compose up` refuses a collector older than 0.156.0, including one that `latest` takes from `noemata.lock.json`; set `version` to 0.156.0 or later to replace it. The collector receives profiles over OTLP; run a profiler, such as the OpenTelemetry eBPF profiler, of the same release to send them.
+- **An `external` collector.** `true` states that the collector runs a `profiles` pipeline that writes to ClickHouse. Noemata does not configure it.
+- **The `otel_profiles` table.** With `schema` set to `{ "noemata": {} }`, a publication creates the table whatever `profiles` is. With `{ "collector": {} }`, the exporter creates the table only when it runs a `profiles` pipeline: when `profiles` is not `true`, the `@opentelemetry` pack reads no rows for profiles and does not query the table.
+- **Applying a change.** Restart a managed collector with `noemata compose stop` and `noemata compose up`; `compose up` does not restart a running collector. Then run `noemata publish`, which records `true` in the revision's `.settings.json` as `collect.signals.profiles`. With `schema` set to `{ "collector": {} }`, publishing before the collector has created `otel_profiles` is refused.
+
 ## `integrations`
 
 Which [integrations](../integrations/index.md) install into the project, and where they come from:
@@ -145,7 +161,7 @@ Which [integrations](../integrations/index.md) install into the project, and whe
 - `skills` selects which detected editors receive the integrations' skill packs: `true` (the default) installs to all, `false` to none, or selected hosts (one selector or an array). Skills install at the repository root. This setting controls them; `external_edits` controls writes outside the repository. Setup asks before installing skills above the project directory and records a decline as `false`.
 - `external_edits` (default `true`) controls whether the integration install writes files outside the repository, such as an app's telemetry config at `~/.claude/settings.json`. If the project is not in a git repository, or the repository is your home directory or above it, the project directory is the boundary. Setup asks before the first such write and records a decline as `false`.
 - `remove_orphans` (default `false`) lets the integration install also delete pack files left behind by integrations that are no longer enabled.
-- Per-integration settings key in by integration id under `installed` — for example `claude_code`'s `redact_content` and `hooks.validate_frames_on_edit`, see [Claude Code](../integrations/claude_code.md). An npm package declares its settings as a JSON Schema, and Noemata validates the entry against it.
+- Per-integration settings key in by integration id under `installed` — for example `claude_code`'s `redact_content` and `hooks.validate_frames_on_edit`, see [Claude Code](../integrations/claude_code.md), and `codex`'s `redact_content`, see [Codex](../integrations/codex.md). An npm package declares its settings as a JSON Schema, and Noemata validates the entry against it.
 
 ## `register`
 

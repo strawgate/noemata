@@ -41,6 +41,8 @@
       "@claude_code/views/logs": {
         "tables": [
           "events",
+          "sessions",
+          "request_events",
           "llm_requests",
           "tool_executions",
           "tool_definitions",

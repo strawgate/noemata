@@ -1,82 +1,6 @@
 {
   "templates": {
     "workflows": {
-      "api_error_burst": {
-        "partial": {
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "threshold": {
-                "type": "number",
-                "default": 2
-              }
-            },
-            "additionalProperties": false
-          },
-          "template": {
-            "execute": {
-              "threshold": {
-                "from": "api_errors",
-                "value": "toFloat64(count())",
-                "alert": {
-                  "levels": {
-                    "warning": {
-                      "above": {
-                        "@expr/get_context": "threshold"
-                      }
-                    }
-                  }
-                },
-                "attributes": {
-                  "subject.type": {
-                    "literal": "agent"
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "ttft_regression": {
-        "partial": {
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "threshold": {
-                "type": "number",
-                "default": 15000
-              }
-            },
-            "additionalProperties": false
-          },
-          "template": {
-            "execute": {
-              "threshold": {
-                "from": "llm_request_spans",
-                "where": "GenAiRequestModel != ''",
-                "group_by": "GenAiRequestModel",
-                "value": "TtftP95",
-                "require": "LlmRequestCount >= 20",
-                "alert": {
-                  "levels": {
-                    "warning": {
-                      "above": {
-                        "@expr/get_context": "threshold"
-                      }
-                    }
-                  },
-                  "for": 2
-                },
-                "attributes": {
-                  "subject.type": {
-                    "literal": "model"
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
       "context_exhaustion": {
         "partial": {
           "parameters": {
@@ -84,7 +8,7 @@
             "properties": {
               "threshold": {
                 "type": "number",
-                "default": 850000
+                "default": 0.9
               }
             },
             "additionalProperties": false
@@ -95,7 +19,7 @@
                 "from": "llm_requests",
                 "where": "SessionId != ''",
                 "group_by": "SessionId",
-                "value": "toFloat64(PeakContextTokens)",
+                "value": "PeakContextUsed",
                 "alert": {
                   "levels": {
                     "warning": {
@@ -116,18 +40,53 @@
           }
         }
       },
-      "spend_30d_over_budget": {
+      "rate_limited": {
         "partial": {
           "parameters": {
             "type": "object",
             "properties": {
-              "critical_threshold": {
+              "threshold": {
+                "type": "number",
+                "default": 20
+              }
+            },
+            "additionalProperties": false
+          },
+          "template": {
+            "execute": {
+              "threshold": {
+                "from": "api_errors",
+                "where": "ApiStatusCode = '429' AND ErrorKind = 'api_error'",
+                "group_by": ["InstallationId", "UserEmail"],
+                "value": "toFloat64(count())",
+                "alert": {
+                  "levels": {
+                    "warning": {
+                      "above": {
+                        "@expr/get_context": "threshold"
+                      }
+                    }
+                  },
+                  "limit": 20
+                },
+                "resource_attributes": {
+                  "user.id": {
+                    "sql": "InstallationId"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "spend_over_budget": {
+        "partial": {
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "monthly_budget": {
                 "type": "number",
                 "default": 5000
-              },
-              "warning_threshold": {
-                "type": "number",
-                "default": 4000
               }
             },
             "additionalProperties": false
@@ -138,41 +97,98 @@
                 "from": {
                   "@expr/query": {
                     "from": "cost_usage",
-                    "select": [
-                      {
-                        "as": {
-                          "Spend": "Cost"
-                        }
-                      }
-                    ],
                     "timerange": {
                       "transform": {
                         "window": {
-                          "value": 30,
+                          "value": 31,
                           "unit": "days"
                         }
                       }
-                    }
+                    },
+                    "select": [
+                      {
+                        "as": {
+                          "MonthStart": "toStartOfMonth(fromUnixTimestamp64Milli(_time_end), 'UTC')",
+                          "SpentUsd": "sumIf(Value, TimeUnix >= MonthStart)",
+                          "DailyUsd": "sumIf(Value, TimeUnix >= fromUnixTimestamp64Milli(_time_end) - INTERVAL 7 DAY) / 7",
+                          "RemainingDays": "dateDiff('second', fromUnixTimestamp64Milli(_time_end), toDateTime(addMonths(MonthStart, 1), 'UTC')) / 86400",
+                          "ForecastUsd": "SpentUsd + DailyUsd * RemainingDays",
+                          "Budget": "{monthly_budget:Float64}"
+                        }
+                      }
+                    ]
                   }
                 },
-                "value": "sum(Spend)",
+                "value": "any(ForecastUsd) / any(Budget)",
                 "alert": {
                   "levels": {
                     "critical": {
-                      "above": {
-                        "@expr/get_context": "critical_threshold"
-                      }
+                      "above": 1.25
                     },
                     "warning": {
-                      "above": {
-                        "@expr/get_context": "warning_threshold"
-                      }
+                      "above": 1
                     }
                   }
                 },
                 "attributes": {
                   "subject.type": {
                     "literal": "organization"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "cache_miss_cost": {
+        "partial": {
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "threshold": {
+                "type": "number",
+                "default": 10
+              }
+            },
+            "additionalProperties": false
+          },
+          "template": {
+            "execute": {
+              "threshold": {
+                "from": {
+                  "@expr/query": {
+                    "from": {
+                      "@expr/use": "@frames/@claude_code/claude_code.templates.json#/expr/cache_misses"
+                    },
+                    "select": [
+                      "InstallationId",
+                      "UserEmail",
+                      {
+                        "as": {
+                          "MissUsd": "sum(RebuildCost)",
+                          "MissCount": "count()"
+                        }
+                      }
+                    ],
+                    "group_by": ["InstallationId", "UserEmail"]
+                  }
+                },
+                "group_by": ["InstallationId", "UserEmail"],
+                "value": "any(MissUsd)",
+                "require": "any(MissCount) >= 3",
+                "alert": {
+                  "levels": {
+                    "warning": {
+                      "above": {
+                        "@expr/get_context": "threshold"
+                      }
+                    }
+                  },
+                  "limit": 20
+                },
+                "resource_attributes": {
+                  "user.id": {
+                    "sql": "InstallationId"
                   }
                 }
               }

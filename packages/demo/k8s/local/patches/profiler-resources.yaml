@@ -1,0 +1,18 @@
+# The profiler used about 240 MiB with the slim shop profile on k3d. A 128 MiB
+# request keeps the slim profile within its 7 GiB estimate in
+# `src/profiles.ts`; the limit leaves room for a shop with more processes.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: otel-profiler
+spec:
+  template:
+    spec:
+      containers:
+        - name: otel-profiler
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi

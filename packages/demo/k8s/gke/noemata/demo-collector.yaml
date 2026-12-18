@@ -57,7 +57,7 @@ spec:
     spec:
       containers:
         - name: collector
-          image: otel/opentelemetry-collector-contrib:0.160.0
+          image: otel/opentelemetry-collector-contrib:0.166.0
           args: ['--config=/conf/config.yaml']
           ports:
             - containerPort: 4318

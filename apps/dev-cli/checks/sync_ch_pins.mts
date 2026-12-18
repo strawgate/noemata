@@ -35,6 +35,11 @@ const TARGETS: PinTarget[] = [
     pinFor: dockerTagFor,
   },
   {
+    file: path.join(rootDir, 'packages/demo/k8s/local/patches/profiler-k3d-node.yaml'),
+    pattern: /^(\s*image: clickhouse\/clickhouse-server:)([^\s]+)$/m,
+    pinFor: dockerTagFor,
+  },
+  {
     file: path.join(rootDir, 'apps/noemata-cli/src/services/clickhouse/defaults.ts'),
     pattern: /^(export const DEFAULT_CLICKHOUSE_VERSION = ')([^']+)(';)$/m,
     pinFor: (version) => version,

@@ -32,12 +32,12 @@ function listPackWorkflows(): PackWorkflow[] {
 it('preserves explicit per-rule defaults behind the deployment scheduling switch', () => {
   const workflows = listPackWorkflows();
 
-  expect(workflows).toHaveLength(322);
+  expect(workflows).toHaveLength(299);
   expect({
     enabled: workflows.filter((workflow) => workflow.enabled === true).length,
     disabled: workflows.filter((workflow) => workflow.enabled === false).length,
     missing: workflows.filter((workflow) => typeof workflow.enabled !== 'boolean'),
-  }).toEqual({ enabled: 302, disabled: 20, missing: [] });
+  }).toEqual({ enabled: 279, disabled: 20, missing: [] });
 });
 
 /** Whether `guide` contains non-empty text or a template reference. */

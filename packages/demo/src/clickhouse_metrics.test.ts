@@ -13,6 +13,7 @@ it('assigns ClickHouse scraping to one pipeline in one collector without overlap
     ['base/agent.yaml', 'otel-agent-config'],
     ['base/cluster-collector.yaml', 'otel-k8s-cluster-config'],
     ['gke/noemata/demo-collector.yaml', 'noemata-demo-collector'],
+    ['base/profiler.yaml', 'otel-profiler-config'],
   ];
   const owners = await Promise.all(
     sources.map(async ([file, name]) => {
@@ -51,6 +52,7 @@ it('assigns ClickHouse scraping to one pipeline in one collector without overlap
     { name: 'otel-agent-config', receiver: null, pipelines: [] },
     { name: 'otel-k8s-cluster-config', receiver: null, pipelines: [] },
     { name: 'noemata-demo-collector', receiver: null, pipelines: [] },
+    { name: 'otel-profiler-config', receiver: null, pipelines: [] },
   ]);
   const deployment = await readObject<
     K8sObject & {

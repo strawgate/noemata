@@ -36,7 +36,9 @@
       "@claude_code/views/logs": {
         "tables": [
           "events",
+          "sessions",
           "transcripts",
+          "request_events",
           "llm_requests",
           "api_errors",
           "tool_executions",

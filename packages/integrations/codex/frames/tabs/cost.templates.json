@@ -493,7 +493,7 @@
                               "v.SessionId",
                               {
                                 "as": {
-                                  "Title": "coalesce(nullif(t.IndexedTitle, ''), 'Untitled thread')"
+                                  "Title": "coalesce(nullif(t.IndexedTitle, ''), concat('Thread ', right(v.SessionId, 8)))"
                                 }
                               }
                             ]
@@ -544,7 +544,11 @@
                       {
                         "title": "Unpriced",
                         "value": "UnpricedResponses",
-                        "format": { "number": { "compact": true } }
+                        "format": {
+                          "number": {
+                            "compact": true
+                          }
+                        }
                       }
                     ],
                     "title": "Most expensive threads",
@@ -561,6 +565,18 @@
           "@block/column": {
             "items": [
               {
+                "@block/use": "#/block/costs"
+              },
+              {
+                "@block/use": "#/block/users_and_repositories"
+              },
+              {
+                "@block/use": "#/block/expensive_turns"
+              },
+              {
+                "@block/use": "#/block/cache_misses"
+              },
+              {
                 "@block/use": "#/block/kpis"
               },
               {
@@ -568,9 +584,485 @@
               },
               {
                 "@block/use": "#/block/breakdowns"
+              }
+            ]
+          }
+        }
+      },
+      "expensive_turns": {
+        "reference": {
+          "@block/table": {
+            "id": "expensive_turns_table",
+            "from": {
+              "@expr/query": {
+                "from": {
+                  "@expr/use": "@frames/@codex/codex.templates.json#/expr/explained_turns"
+                },
+                "select": [
+                  "SessionId",
+                  "TurnStart",
+                  "UserEmail",
+                  "TurnModel",
+                  "TurnRequestCount",
+                  "SubagentCount",
+                  "TurnCost",
+                  "TurnReasons"
+                ],
+                "order_by": {
+                  "by": {
+                    "TurnCost": "desc"
+                  }
+                },
+                "limit": 100
+              }
+            },
+            "defer": {
+              "titles": {
+                "from": {
+                  "@expr/use": "@frames/@codex/codex.templates.json#/expr/visible_thread_titles"
+                },
+                "on": "SessionId"
+              }
+            },
+            "overflow": {
+              "pagination": {
+                "page_size": {
+                  "@expr/state": 8
+                }
+              }
+            },
+            "row_trigger": {
+              "link": {
+                "route": {
+                  "route": "@codex/threads/{SessionId}",
+                  "params": {
+                    "SessionId": {
+                      "@expr/get": "SessionId"
+                    }
+                  }
+                }
+              }
+            },
+            "columns": [
+              {
+                "title": "Started",
+                "value": "TurnStart",
+                "format": "relative"
               },
               {
-                "@block/use": "#/block/costs"
+                "title": "Thread",
+                "value": "Title"
+              },
+              {
+                "title": "User",
+                "value": "UserEmail"
+              },
+              {
+                "title": "Model",
+                "value": "TurnModel"
+              },
+              {
+                "title": "Requests",
+                "value": "TurnRequestCount",
+                "format": {
+                  "number": {}
+                }
+              },
+              {
+                "title": "Subagents",
+                "value": "SubagentCount",
+                "format": {
+                  "number": {}
+                }
+              },
+              {
+                "title": "Cost",
+                "value": "TurnCost",
+                "format": {
+                  "currency": "USD"
+                }
+              },
+              {
+                "title": "Why",
+                "value": "TurnReasons"
+              }
+            ],
+            "title": "Most expensive turns",
+            "description": "A turn includes one prompt and its requests, including subagents. Why lists cost drivers: at least 50 requests; subagents costing at least 25% of the turn; a cache rebuild after an hour idle when input and cache writes cost at least 40% of the turn; output costing at least 40% of the turn; or peak context of at least 200K tokens.",
+            "empty": "No turns in the window. Turn costs come from Codex transcripts."
+          }
+        }
+      },
+      "cache_misses": {
+        "reference": {
+          "@block/grid": {
+            "cols": 2,
+            "default_rows": 3,
+            "items": [
+              {
+                "@block/table": {
+                  "id": "cache_miss_causes",
+                  "from": {
+                    "@expr/query": {
+                      "from": {
+                        "@expr/use": "@frames/@codex/codex.templates.json#/expr/cache_misses"
+                      },
+                      "select": [
+                        {
+                          "as": {
+                            "Cause": "multiIf(CacheMissCause = 'ttl_expired_1h' OR CacheMissCause = 'idle_over_1h', 'Idle over 1 hour', CacheMissCause = 'ttl_expired_5m', 'Idle over 5 minutes', CacheMissCause = 'model_changed', 'Model changed', CacheMissCause = 'unknown', 'Unknown', concat(upper(substring(CacheMissCause, 1, 1)), replaceAll(substring(CacheMissCause, 2), '_', ' ')))",
+                            "Source": "if(RequestClass = 'agent', 'Subagent', 'Main')",
+                            "MissCount": "toUInt32(count())",
+                            "LostTokens": "sum(RebuiltTokens)",
+                            "ExtraCost": "sum(RebuildCost)"
+                          }
+                        }
+                      ],
+                      "group_by": ["Cause", "Source"],
+                      "order_by": {
+                        "by": {
+                          "ExtraCost": "desc"
+                        }
+                      }
+                    }
+                  },
+                  "empty": "No cache misses in the window.",
+                  "compact": true,
+                  "overflow": {
+                    "pagination": {
+                      "page_size": {
+                        "@expr/state": 6
+                      }
+                    }
+                  },
+                  "columns": [
+                    {
+                      "title": "Cause",
+                      "value": "Cause"
+                    },
+                    {
+                      "title": "Source",
+                      "value": "Source"
+                    },
+                    {
+                      "title": "Misses",
+                      "value": "MissCount",
+                      "format": {
+                        "number": {}
+                      }
+                    },
+                    {
+                      "title": "Tokens resent",
+                      "value": "LostTokens",
+                      "format": {
+                        "number": {
+                          "compact": true
+                        }
+                      }
+                    },
+                    {
+                      "title": "Extra cost",
+                      "value": "ExtraCost",
+                      "format": {
+                        "currency": "USD"
+                      }
+                    }
+                  ],
+                  "title": "Cache misses by cause",
+                  "description": "Requests that resend context because the prompt cache no longer holds it. Extra cost is the price difference between writing and reading those tokens. A compaction rebuild is not a cache miss."
+                }
+              },
+              {
+                "@block/table": {
+                  "id": "starting_context_table",
+                  "from": {
+                    "@expr/query": {
+                      "from": {
+                        "@expr/use": "@frames/@codex/codex.templates.json#/expr/conversation_requests"
+                      },
+                      "where": "CacheOutcome = 'first' AND RequestClass = 'main'",
+                      "select": [
+                        {
+                          "as": {
+                            "StartModel": "coalesce(nullif(ModelFamily, ''), 'unknown')",
+                            "StartCount": "toUInt32(count())",
+                            "MedianTokens": "quantileExact(0.5)(PromptTokens)",
+                            "MedianCost": "quantileExact(0.5)(EstimatedCostUsd)",
+                            "TotalCost": "sum(EstimatedCostUsd)"
+                          }
+                        }
+                      ],
+                      "group_by": "StartModel",
+                      "order_by": {
+                        "by": {
+                          "TotalCost": "desc"
+                        }
+                      }
+                    }
+                  },
+                  "compact": true,
+                  "overflow": {
+                    "pagination": {
+                      "page_size": {
+                        "@expr/state": 6
+                      }
+                    }
+                  },
+                  "columns": [
+                    {
+                      "title": "Model",
+                      "value": "StartModel"
+                    },
+                    {
+                      "title": "Threads",
+                      "value": "StartCount",
+                      "format": {
+                        "number": {}
+                      }
+                    },
+                    {
+                      "title": "Median context",
+                      "value": "MedianTokens",
+                      "format": {
+                        "number": {
+                          "compact": true
+                        }
+                      }
+                    },
+                    {
+                      "title": "Median cost",
+                      "value": "MedianCost",
+                      "format": {
+                        "currency": "USD"
+                      }
+                    },
+                    {
+                      "title": "Total cost",
+                      "value": "TotalCost",
+                      "format": {
+                        "currency": "USD"
+                      }
+                    }
+                  ],
+                  "title": "Context at the first request",
+                  "description": "Context tokens and cost in each thread’s first request, including the system prompt, tool definitions, instructions, and first prompt. A thread resumed after more than 3 days counts again with its full history."
+                }
+              }
+            ]
+          }
+        }
+      },
+      "users_and_repositories": {
+        "reference": {
+          "@block/grid": {
+            "cols": 2,
+            "default_rows": 3,
+            "items": [
+              {
+                "@block/table": {
+                  "id": "cost_by_user",
+                  "from": {
+                    "@expr/query": {
+                      "from": {
+                        "@expr/use": {
+                          "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                          "params": {
+                            "transform": {
+                              "expand": {
+                                "value": 0,
+                                "unit": "hours"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "select": [
+                        "UserEmail",
+                        {
+                          "as": {
+                            "Name": "coalesce(nullif(UserEmail, ''), 'unknown')",
+                            "ThreadCount": "toUInt32(uniqExact(SessionId))",
+                            "ResponseCount": "toUInt32(count())",
+                            "Cost": "sum(ResponseCostUsd)",
+                            "Unpriced": "toUInt32(countIf(NOT IsPriced))"
+                          }
+                        }
+                      ],
+                      "group_by": ["UserEmail", "Name"],
+                      "order_by": {
+                        "by": {
+                          "Cost": "desc"
+                        }
+                      },
+                      "limit": 50,
+                      "settings": {
+                        "clickhouse": {
+                          "query_plan_direct_read_from_text_index": 0
+                        }
+                      }
+                    }
+                  },
+                  "overflow": {
+                    "pagination": {
+                      "page_size": {
+                        "@expr/state": 6
+                      }
+                    }
+                  },
+                  "compact": true,
+                  "row_trigger": {
+                    "link": {
+                      "route": {
+                        "route": "@codex/users/{UserEmail}",
+                        "params": {
+                          "UserEmail": {
+                            "@expr/get": "UserEmail"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "columns": [
+                    {
+                      "title": "User",
+                      "value": "Name"
+                    },
+                    {
+                      "title": "Threads",
+                      "value": "ThreadCount",
+                      "format": {
+                        "number": {}
+                      }
+                    },
+                    {
+                      "title": "Responses",
+                      "value": "ResponseCount",
+                      "format": {
+                        "number": {
+                          "compact": true
+                        }
+                      }
+                    },
+                    {
+                      "title": "Cost",
+                      "value": "Cost",
+                      "format": {
+                        "currency": "USD"
+                      }
+                    },
+                    {
+                      "title": "Unpriced",
+                      "value": "Unpriced",
+                      "format": {
+                        "number": {}
+                      }
+                    }
+                  ],
+                  "title": "Estimated cost by user",
+                  "description": "The user is the email on each response event. Select a row to open that user's page.",
+                  "link": {
+                    "route": "@codex/users"
+                  }
+                }
+              },
+              {
+                "@block/table": {
+                  "id": "cost_by_repository",
+                  "from": {
+                    "@expr/query": {
+                      "from": {
+                        "@expr/use": {
+                          "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                          "params": {
+                            "transform": {
+                              "expand": {
+                                "value": 0,
+                                "unit": "hours"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "as": "response",
+                      "left_join": {
+                        "from": {
+                          "@expr/use": "@frames/@codex/codex.templates.json#/expr/thread_repositories"
+                        },
+                        "as": "thread",
+                        "on": "response.SessionId = thread.SessionId"
+                      },
+                      "select": [
+                        {
+                          "as": {
+                            "Name": "coalesce(nullif(thread.RepositoryName, ''), 'unknown')",
+                            "ThreadCount": "toUInt32(uniqExact(response.SessionId))",
+                            "ResponseCount": "toUInt32(count())",
+                            "Cost": "sum(response.ResponseCostUsd)",
+                            "Unpriced": "toUInt32(countIf(NOT response.IsPriced))"
+                          }
+                        }
+                      ],
+                      "group_by": "Name",
+                      "order_by": {
+                        "by": {
+                          "Cost": "desc"
+                        }
+                      },
+                      "limit": 50,
+                      "settings": {
+                        "clickhouse": {
+                          "query_plan_direct_read_from_text_index": 0
+                        }
+                      }
+                    }
+                  },
+                  "overflow": {
+                    "pagination": {
+                      "page_size": {
+                        "@expr/state": 6
+                      }
+                    }
+                  },
+                  "compact": true,
+                  "columns": [
+                    {
+                      "title": "Repository",
+                      "value": "Name"
+                    },
+                    {
+                      "title": "Threads",
+                      "value": "ThreadCount",
+                      "format": {
+                        "number": {}
+                      }
+                    },
+                    {
+                      "title": "Responses",
+                      "value": "ResponseCount",
+                      "format": {
+                        "number": {
+                          "compact": true
+                        }
+                      }
+                    },
+                    {
+                      "title": "Cost",
+                      "value": "Cost",
+                      "format": {
+                        "currency": "USD"
+                      }
+                    },
+                    {
+                      "title": "Unpriced",
+                      "value": "Unpriced",
+                      "format": {
+                        "number": {}
+                      }
+                    }
+                  ],
+                  "title": "Estimated cost by repository",
+                  "description": "The repository comes from the Git remote in the thread's transcript. `unknown` covers threads without a transcript, threads outside a Git repository, and transcripts stored under `redact_content`."
+                }
               }
             ]
           }

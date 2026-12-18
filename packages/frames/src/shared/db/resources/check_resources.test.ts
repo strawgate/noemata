@@ -43,10 +43,10 @@ const DECLARED = parameterizedRelationOf('logs', {
 async function check(
   definition: ResourcesFileDefinition,
   binding: typeof UNDECLARED,
-  options: { checks: boolean } = { checks: true },
+  options: { checks: boolean; resolution?: ResourceTableResolution } = { checks: true },
 ) {
   const tables = new Map<string, ResourceTableResolution>([
-    [LOGS, { table: resourceTableOf('otel_logs', binding) }],
+    [LOGS, options.resolution ?? { table: resourceTableOf('otel_logs', binding) }],
   ]);
   const document = MergedDocument.fromText(resourcesDocumentKind, JSON.stringify(definition), {
     path: PATH,
@@ -243,6 +243,23 @@ describe('checkResources', () => {
     ).toEqual({
       errors: [
         `/resources/logs_by_scope_event/projection/columns/1: Resource "logs_by_scope_event": "logs_noemata_frame_id" is the key of a column resource. Projection items and rollup dimensions read physical columns and row expressions; replace "logs_noemata_frame_id" with the column resource's expression \`LogAttributes['noemata.frame.id']\`.`,
+      ],
+    });
+  });
+
+  it('reports a source that cannot use resources for enabled entries only', async () => {
+    const definition: ResourcesFileDefinition = {
+      resources: {
+        installed: { enabled: true, column: { table: LOGS, expression: 'PodName' } },
+        optional: { enabled: false, column: { table: LOGS, expression: 'PodName' } },
+      },
+    };
+    const resolution = {
+      unsupported: { reason: 'the source is a call to the table function null.' },
+    };
+    expect(await check(definition, UNDECLARED, { checks: true, resolution })).toEqual({
+      errors: [
+        '/resources/installed/column/table: Resource "installed": the source is a call to the table function null.',
       ],
     });
   });

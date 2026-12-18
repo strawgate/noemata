@@ -7,53 +7,78 @@
             "title": "Conversation",
             "description": "Messages, reasoning summaries, tool calls, and tool outputs reconstructed from the Codex rollout transcript.",
             "height": "auto",
-            "@block/session": {
-              "from": {
-                "@expr/unnest": {
-                  "column": "Content",
-                  "from": {
-                    "@expr/map": {
-                      "from": {
-                        "@expr/unbound_query": {
-                          "from": {
-                            "unbound_query": {
-                              "from": "response_items",
-                              "where": "SessionId = {SessionId:String} AND (IsConversationMessage OR EventName IN ('codex.transcript.response_item.reasoning', 'codex.transcript.response_item.custom_tool_call', 'codex.transcript.response_item.custom_tool_call_output', 'codex.transcript.response_item.function_call', 'codex.transcript.response_item.function_call_output'))",
-                              "select": [
-                                "Timestamp",
-                                "Ordinal",
-                                "SessionId",
-                                {
-                                  "as": {
-                                    "MessageUuid": "concat(toString(Ordinal), '-', coalesce(nullif(ResponseItemId, ''), nullif(ResponseCallId, ''), PayloadType))",
-                                    "SessionRole": "multiIf(PayloadType = 'message', ResponseRole, PayloadType IN ('custom_tool_call_output', 'function_call_output'), 'user', 'assistant')",
-                                    "Content": "multiIf(PayloadType = 'message', concat('[', arrayStringConcat(arrayMap(x -> concat('{\"type\":\"text\",\"text\":', toJSONString(JSONExtractString(x, 'text')), '}'), arrayFilter(x -> JSONExtractString(x, 'type') IN ('input_text', 'output_text', 'text') AND JSONExtractString(x, 'text') != '', JSONExtractArrayRaw(Payload, 'content'))), ','), ']'), PayloadType = 'reasoning', concat('[', arrayStringConcat(arrayMap(x -> concat('{\"type\":\"thinking\",\"thinking\":', toJSONString(JSONExtractString(x, 'text')), '}'), arrayFilter(x -> JSONExtractString(x, 'text') != '', JSONExtractArrayRaw(Payload, 'summary'))), ','), ']'), PayloadType IN ('custom_tool_call', 'function_call'), concat('[{\"type\":\"tool_use\",\"id\":', toJSONString(ResponseCallId), ',\"name\":', toJSONString(ResponseToolName), ',\"input\":', if(startsWith(trim(BOTH ' ' FROM coalesce(nullif(JSONExtractString(Payload, 'input'), ''), JSONExtractString(Payload, 'arguments'))), '{'), coalesce(nullif(JSONExtractString(Payload, 'input'), ''), JSONExtractString(Payload, 'arguments')), toJSONString(coalesce(nullif(JSONExtractString(Payload, 'input'), ''), JSONExtractString(Payload, 'arguments')))), '}]'), concat('[{\"type\":\"tool_result\",\"tool_use_id\":', toJSONString(ResponseCallId), ',\"content\":', toJSONString(coalesce(nullif(JSONExtractString(Payload, 'output', 'content'), ''), JSONExtractString(Payload, 'output'))), '}]'))"
+            "@block/case": {
+              "lookup": {
+                "from": {
+                  "@expr/get": "thread_basics.ConversationState"
+                },
+                "cases": {
+                  "not_collected": {
+                    "@block/text": {
+                      "text": "No transcript was collected for this thread in the window. The conversation comes from the rollout file on the machine that ran Codex, which only a Noemata collector on that machine reads. An ephemeral thread writes no rollout file.",
+                      "size": "sm",
+                      "color": "muted"
+                    }
+                  },
+                  "redacted": {
+                    "@block/text": {
+                      "text": "The text of this conversation was removed before storage because codex.redact_content is on.",
+                      "size": "sm",
+                      "color": "muted"
+                    }
+                  }
+                },
+                "default": {
+                  "@block/session": {
+                    "from": {
+                      "@expr/unnest": {
+                        "column": "Content",
+                        "from": {
+                          "@expr/map": {
+                            "from": {
+                              "@expr/unbound_query": {
+                                "from": {
+                                  "unbound_query": {
+                                    "from": "response_items",
+                                    "where": "SessionId = {SessionId:String} AND (IsConversationMessage OR EventName IN ('codex.transcript.response_item.reasoning', 'codex.transcript.response_item.custom_tool_call', 'codex.transcript.response_item.custom_tool_call_output', 'codex.transcript.response_item.function_call', 'codex.transcript.response_item.function_call_output'))",
+                                    "select": [
+                                      "Timestamp",
+                                      "Ordinal",
+                                      "SessionId",
+                                      {
+                                        "as": {
+                                          "MessageUuid": "concat(toString(Ordinal), '-', coalesce(nullif(ResponseItemId, ''), nullif(ResponseCallId, ''), PayloadType))",
+                                          "SessionRole": "multiIf(PayloadType = 'message', ResponseRole, PayloadType IN ('custom_tool_call_output', 'function_call_output'), 'user', 'assistant')",
+                                          "Content": "multiIf(PayloadType = 'message', concat('[', arrayStringConcat(arrayMap(x -> concat('{\"type\":\"text\",\"text\":', toJSONString(JSONExtractString(x, 'text')), '}'), arrayFilter(x -> JSONExtractString(x, 'type') IN ('input_text', 'output_text', 'text') AND JSONExtractString(x, 'text') != '', JSONExtractArrayRaw(Payload, 'content'))), ','), ']'), PayloadType = 'reasoning', concat('[', arrayStringConcat(arrayMap(x -> concat('{\"type\":\"thinking\",\"thinking\":', toJSONString(JSONExtractString(x, 'text')), '}'), arrayFilter(x -> JSONExtractString(x, 'text') != '', JSONExtractArrayRaw(Payload, 'summary'))), ','), ']'), PayloadType IN ('custom_tool_call', 'function_call'), concat('[{\"type\":\"tool_use\",\"id\":', toJSONString(ResponseCallId), ',\"name\":', toJSONString(ResponseToolName), ',\"input\":', if(startsWith(trim(BOTH ' ' FROM coalesce(nullif(JSONExtractString(Payload, 'input'), ''), JSONExtractString(Payload, 'arguments'))), '{'), coalesce(nullif(JSONExtractString(Payload, 'input'), ''), JSONExtractString(Payload, 'arguments')), toJSONString(coalesce(nullif(JSONExtractString(Payload, 'input'), ''), JSONExtractString(Payload, 'arguments')))), '}]'), concat('[{\"type\":\"tool_result\",\"tool_use_id\":', toJSONString(ResponseCallId), ',\"content\":', toJSONString(coalesce(nullif(JSONExtractString(Payload, 'output', 'content'), ''), JSONExtractString(Payload, 'output'))), '}]'))"
+                                        }
+                                      }
+                                    ]
                                   }
-                                }
-                              ]
+                                },
+                                "select": [
+                                  "Timestamp",
+                                  "Ordinal",
+                                  "SessionId",
+                                  "MessageUuid",
+                                  "SessionRole",
+                                  "Content"
+                                ],
+                                "where": "Content != '[]'",
+                                "order_by": {
+                                  "by": {
+                                    "Timestamp": "asc",
+                                    "Ordinal": "asc"
+                                  }
+                                },
+                                "limit": 10000
+                              }
+                            },
+                            "as": {
+                              "Content": {
+                                "@expr/json_parse": {}
+                              }
                             }
-                          },
-                          "select": [
-                            "Timestamp",
-                            "Ordinal",
-                            "SessionId",
-                            "MessageUuid",
-                            "SessionRole",
-                            "Content"
-                          ],
-                          "where": "Content != '[]'",
-                          "order_by": {
-                            "by": {
-                              "Timestamp": "asc",
-                              "Ordinal": "asc"
-                            }
-                          },
-                          "limit": 10000
-                        }
-                      },
-                      "as": {
-                        "Content": {
-                          "@expr/json_parse": {}
+                          }
                         }
                       }
                     }
@@ -235,147 +260,6 @@
                   ],
                   "title": "Commands",
                   "description": "Command text, source, result, and duration from completed transcript items."
-                }
-              }
-            ]
-          }
-        }
-      },
-      "usage": {
-        "reference": {
-          "@block/column": {
-            "items": [
-              {
-                "@block/grid": {
-                  "cols": 4,
-                  "default_rows": 1,
-                  "items": [
-                    {
-                      "@block/stat": {
-                        "id": "thread_total_tokens",
-                        "title": "Tokens",
-                        "from": "thread_usage",
-                        "value": "ThreadTotalTokens",
-                        "format": {
-                          "number": {
-                            "compact": true
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "@block/stat": {
-                        "id": "thread_peak_context",
-                        "title": "Peak context used",
-                        "from": "thread_usage",
-                        "value": "PeakContextUsed",
-                        "format": "percent",
-                        "polarity": "negative"
-                      }
-                    },
-                    {
-                      "@block/stat": {
-                        "id": "thread_rate_limit",
-                        "title": "Latest rate limit used",
-                        "from": "thread_usage",
-                        "value": "LatestRateLimitUsed",
-                        "format": "percent",
-                        "polarity": "negative"
-                      }
-                    },
-                    {
-                      "@block/stat": {
-                        "id": "thread_open_time",
-                        "title": "Open time",
-                        "from": "thread_basics",
-                        "value": "OpenSeconds",
-                        "format": {
-                          "duration": {
-                            "input": "seconds"
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              },
-              {
-                "@block/context": {
-                  "extend": {
-                    "thread_token_trajectory": {
-                      "@expr/unbound_query": {
-                        "from": "token_updates",
-                        "select": [
-                          "Timestamp",
-                          "CumulativeInputTokens",
-                          "CumulativeOutputTokens",
-                          "CumulativeReasoningTokens",
-                          "ContextUsed",
-                          "PrimaryRateLimitUsed"
-                        ],
-                        "where": "SessionId = {SessionId:String}",
-                        "order_by": {
-                          "by": {
-                            "Timestamp": "asc"
-                          }
-                        },
-                        "limit": 10000
-                      }
-                    }
-                  },
-                  "@block/grid": {
-                    "cols": 2,
-                    "default_rows": 3,
-                    "items": [
-                      {
-                        "@block/plot": {
-                          "line_y": {
-                            "id": "thread_token_trajectory",
-                            "from": "thread_token_trajectory",
-                            "x": "Timestamp",
-                            "y": [
-                              "CumulativeInputTokens",
-                              "CumulativeOutputTokens",
-                              "CumulativeReasoningTokens"
-                            ],
-                            "label": ["input", "output", "reasoning"],
-                            "curve": "step-after",
-                            "scales": {
-                              "y": {
-                                "label": "Cumulative tokens",
-                                "format": {
-                                  "number": {
-                                    "compact": true
-                                  }
-                                }
-                              }
-                            },
-                            "title": "Token trajectory",
-                            "description": "Cumulative input, output, and reasoning token counters reported in the transcript."
-                          }
-                        }
-                      },
-                      {
-                        "@block/plot": {
-                          "line_y": {
-                            "id": "thread_context_trajectory",
-                            "from": "thread_token_trajectory",
-                            "x": "Timestamp",
-                            "y": ["ContextUsed", "PrimaryRateLimitUsed"],
-                            "label": ["context", "primary rate limit"],
-                            "scales": {
-                              "y": {
-                                "label": "Utilization",
-                                "format": "percent"
-                              }
-                            },
-                            "title": "Context and rate-limit pressure",
-                            "description": "Context-window utilization and primary rate-limit utilization as the thread progresses."
-                          }
-                        }
-                      }
-                    ]
-                  }
                 }
               }
             ]
@@ -602,6 +486,647 @@
                   ],
                   "title": "Command failures",
                   "description": "Commands with a nonzero exit code or an incomplete status."
+                }
+              }
+            ]
+          }
+        }
+      },
+      "cost_detail": {
+        "reference": {
+          "@block/context": {
+            "extend": {
+              "cost_bounds": {
+                "@expr/unbound_query": {
+                  "from": "response_records",
+                  "select": [
+                    {
+                      "as": {
+                        "WindowStart": "toFloat64(toUnixTimestamp(coalesce(minOrNull(Timestamp), now()) - INTERVAL 1 HOUR)) * 1000",
+                        "WindowEnd": "toFloat64(toUnixTimestamp(coalesce(maxOrNull(Timestamp), now()) + INTERVAL 1 MINUTE)) * 1000"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "block": {
+              "@block/context": {
+                "extend": {
+                  "_timerange": {
+                    "@expr/spread": [
+                      {
+                        "@expr/object": {
+                          "key": "start",
+                          "value": {
+                            "@expr/get": "cost_bounds.WindowStart"
+                          }
+                        }
+                      },
+                      {
+                        "@expr/object": {
+                          "key": "end",
+                          "value": {
+                            "@expr/get": "cost_bounds.WindowEnd"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "session_turns": {
+                    "@expr/query": {
+                      "from": {
+                        "@expr/use": "@frames/@codex/codex.templates.json#/expr/explained_turns"
+                      },
+                      "select": [
+                        "*",
+                        {
+                          "as": {
+                            "TurnNumber": "toFloat64(row_number() OVER (ORDER BY TurnStart))"
+                          }
+                        }
+                      ],
+                      "order_by": {
+                        "by": {
+                          "TurnStart": "asc"
+                        }
+                      },
+                      "limit": 1000
+                    }
+                  },
+                  "context_scope": {
+                    "@expr/local_state": {
+                      "key": "session_context_scope",
+                      "schema": {
+                        "type": "string",
+                        "enum": ["Main conversation", "With subagents"]
+                      },
+                      "defaults": "Main conversation"
+                    }
+                  },
+                  "session_requests": {
+                    "@expr/query": {
+                      "from": {
+                        "query": {
+                          "from": {
+                            "@expr/use": "@frames/@codex/codex.templates.json#/expr/conversation_requests"
+                          },
+                          "where": {
+                            "@expr/case": {
+                              "lookup": {
+                                "from": {
+                                  "@expr/get": "context_scope"
+                                },
+                                "cases": {
+                                  "With subagents": "1 = 1"
+                                },
+                                "default": "RequestClass = 'main'"
+                              }
+                            }
+                          },
+                          "select": [
+                            "*",
+                            {
+                              "as": {
+                                "RequestNumber": "toFloat64(row_number() OVER (ORDER BY Timestamp))"
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "select": [
+                        "RequestNumber",
+                        "PromptTokens",
+                        "CacheOutcome",
+                        {
+                          "as": {
+                            "RequestSource": "if(RequestClass = 'agent', 'subagent', 'main conversation')",
+                            "ContextSeries": "SessionId"
+                          }
+                        }
+                      ],
+                      "order_by": {
+                        "by": {
+                          "RequestNumber": "asc"
+                        }
+                      },
+                      "limit": 5000
+                    }
+                  }
+                },
+                "@block/column": {
+                  "items": [
+                    {
+                      "@block/grid": {
+                        "cols": 2,
+                        "default_rows": 4,
+                        "items": [
+                          {
+                            "@block/plot": {
+                              "bar_y": {
+                                "id": "session_cost_by_turn",
+                                "from": "session_turns",
+                                "x": "TurnNumber",
+                                "y": ["CacheReadCost", "CacheWriteCost", "InputCost", "OutputCost"],
+                                "label": ["cache read", "cache write", "uncached input", "output"],
+                                "empty": "No response records for this thread. They come from its transcript.",
+                                "scales": {
+                                  "x": {
+                                    "label": "Turn"
+                                  },
+                                  "y": {
+                                    "label": "Cost",
+                                    "format": {
+                                      "currency": "USD"
+                                    }
+                                  }
+                                },
+                                "title": "Cost by turn",
+                                "description": "One bar per prompt, including its subagents, split by token type. Select a turn below to see its requests and cost drivers."
+                              }
+                            }
+                          },
+                          {
+                            "@block/plot": {
+                              "line_y": {
+                                "id": "session_context_per_request",
+                                "from": "session_requests",
+                                "x": "RequestNumber",
+                                "y": "PromptTokens",
+                                "color": "RequestSource",
+                                "z": "ContextSeries",
+                                "curve": "step-after",
+                                "empty": "No response records for this thread. They come from its transcript.",
+                                "annotations": [
+                                  {
+                                    "point": {
+                                      "from": {
+                                        "@expr/query": {
+                                          "from": "session_requests",
+                                          "where": "CacheOutcome = 'compacted'",
+                                          "select": ["RequestNumber"]
+                                        }
+                                      },
+                                      "x": "RequestNumber",
+                                      "line": {
+                                        "literal": "dashed"
+                                      },
+                                      "color": {
+                                        "severity": {
+                                          "literal": "info"
+                                        }
+                                      }
+                                    }
+                                  }
+                                ],
+                                "scales": {
+                                  "x": {
+                                    "label": "Request",
+                                    "format": {
+                                      "number": {}
+                                    },
+                                    "interval": 1
+                                  },
+                                  "y": {
+                                    "label": "Context tokens",
+                                    "format": {
+                                      "number": {
+                                        "compact": true
+                                      }
+                                    }
+                                  }
+                                },
+                                "title": "Context per request",
+                                "description": "Context tokens for each main-conversation request, in order. A dashed line marks the first request after compaction. Prompt suggestions and compaction requests are excluded because they repeat the main context.",
+                                "aside": {
+                                  "@block/switch": {
+                                    "context_scope": {
+                                      "Main conversation": "Main conversation",
+                                      "With subagents": "With subagents"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "@block/table": {
+                        "id": "session_turn_table",
+                        "from": {
+                          "@expr/query": {
+                            "from": "session_turns",
+                            "order_by": {
+                              "by": {
+                                "TurnCost": "desc"
+                              }
+                            }
+                          }
+                        },
+                        "empty": "No response records for this thread. They come from its transcript.",
+                        "overflow": {
+                          "pagination": {
+                            "page_size": {
+                              "@expr/state": 8
+                            }
+                          }
+                        },
+                        "row_trigger": {
+                          "click": {
+                            "@block/drawer": {
+                              "title": {
+                                "@expr/handlebars": "Turn {{TurnNumber}}"
+                              },
+                              "size": "xl",
+                              "@block/table": {
+                                "id": "turn_requests",
+                                "compact": true,
+                                "from": {
+                                  "@expr/query": {
+                                    "from": {
+                                      "@expr/use": "@frames/@codex/codex.templates.json#/expr/conversation_requests"
+                                    },
+                                    "where": "RootTurnId = {RootTurnId:String}",
+                                    "select": [
+                                      "Timestamp",
+                                      "ModelFamily",
+                                      "RequestClass",
+                                      "PromptTokens",
+                                      "RebuildCost",
+                                      {
+                                        "as": {
+                                          "Cache": "multiIf(CacheOutcome = 'miss', 'missed', CacheOutcome = 'compacted', 'rebuilt after compaction', CacheOutcome = 'first', 'first request', 'hit')",
+                                          "RequestCost": "EstimatedCostUsd"
+                                        }
+                                      }
+                                    ],
+                                    "order_by": {
+                                      "by": {
+                                        "Timestamp": "asc"
+                                      }
+                                    },
+                                    "limit": 1000
+                                  }
+                                },
+                                "columns": [
+                                  {
+                                    "title": "Time",
+                                    "value": "Timestamp",
+                                    "format": "relative"
+                                  },
+                                  {
+                                    "title": "Model",
+                                    "value": "ModelFamily"
+                                  },
+                                  {
+                                    "title": "Source",
+                                    "value": "RequestClass"
+                                  },
+                                  {
+                                    "title": "Context",
+                                    "value": "PromptTokens",
+                                    "format": {
+                                      "number": {
+                                        "compact": true
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "title": "Cache",
+                                    "value": "Cache"
+                                  },
+                                  {
+                                    "title": "Extra cost",
+                                    "value": "RebuildCost",
+                                    "format": {
+                                      "currency": "USD"
+                                    }
+                                  },
+                                  {
+                                    "title": "Cost",
+                                    "value": "RequestCost",
+                                    "format": {
+                                      "currency": "USD"
+                                    }
+                                  }
+                                ],
+                                "title": "Requests",
+                                "description": "Conversation requests of this turn, in order."
+                              }
+                            }
+                          }
+                        },
+                        "columns": [
+                          {
+                            "title": "Turn",
+                            "value": "TurnNumber",
+                            "format": {
+                              "number": {}
+                            }
+                          },
+                          {
+                            "title": "Started",
+                            "value": "TurnStart",
+                            "format": "relative"
+                          },
+                          {
+                            "title": "Model",
+                            "value": "TurnModel"
+                          },
+                          {
+                            "title": "Requests",
+                            "value": "TurnRequestCount",
+                            "format": {
+                              "number": {}
+                            }
+                          },
+                          {
+                            "title": "Subagents",
+                            "value": "SubagentCount",
+                            "format": {
+                              "number": {}
+                            }
+                          },
+                          {
+                            "title": "Peak context",
+                            "value": "TurnPeakContextTokens",
+                            "format": {
+                              "number": {
+                                "compact": true
+                              }
+                            }
+                          },
+                          {
+                            "title": "Idle before",
+                            "value": "IdleBeforeSeconds",
+                            "format": {
+                              "duration": {
+                                "input": "seconds"
+                              }
+                            }
+                          },
+                          {
+                            "title": "Cost",
+                            "value": "TurnCost",
+                            "format": {
+                              "currency": "USD"
+                            }
+                          },
+                          {
+                            "title": "Why",
+                            "value": "TurnReasons"
+                          }
+                        ],
+                        "title": "Turns by cost",
+                        "description": "Why lists the turn cost drivers: at least 50 requests; subagents costing at least 25% of the turn; a cache rebuild after an hour idle when input and cache writes cost at least 40% of the turn; output costing at least 40% of the turn; or peak context of at least 200K tokens. Select a turn to see its requests."
+                      }
+                    },
+                    {
+                      "@block/table": {
+                        "id": "session_compactions",
+                        "from": {
+                          "@expr/query": {
+                            "from": {
+                              "@expr/use": "@frames/@codex/codex.templates.json#/expr/compaction_costs"
+                            },
+                            "select": [
+                              "CompactedAt",
+                              "ContextBeforeTokens",
+                              "ContextAfterTokens",
+                              "LaterRequestCount",
+                              "BreakEvenRequestCount",
+                              "NetSaving",
+                              {
+                                "as": {
+                                  "CompactionCost": "SummaryCost + RebuildCost",
+                                  "Recovered": "multiIf(LaterRequestCount = 0, 'no later requests', NetSaving IS NULL, 'unknown', NetSaving >= 0, 'yes', 'no')"
+                                }
+                              }
+                            ],
+                            "order_by": {
+                              "by": {
+                                "CompactedAt": "asc"
+                              }
+                            }
+                          }
+                        },
+                        "empty": "This thread has no compactions.",
+                        "compact": true,
+                        "overflow": {
+                          "pagination": {
+                            "page_size": {
+                              "@expr/state": 5
+                            }
+                          }
+                        },
+                        "columns": [
+                          {
+                            "title": "Time",
+                            "value": "CompactedAt",
+                            "format": "relative"
+                          },
+                          {
+                            "title": "Context before",
+                            "value": "ContextBeforeTokens",
+                            "format": {
+                              "number": {
+                                "compact": true
+                              }
+                            }
+                          },
+                          {
+                            "title": "Context after",
+                            "value": "ContextAfterTokens",
+                            "format": {
+                              "number": {
+                                "compact": true
+                              }
+                            }
+                          },
+                          {
+                            "title": "Cost",
+                            "value": "CompactionCost",
+                            "format": {
+                              "currency": "USD"
+                            }
+                          },
+                          {
+                            "title": "Requests after",
+                            "value": "LaterRequestCount",
+                            "format": {
+                              "number": {}
+                            }
+                          },
+                          {
+                            "title": "Requests to recover",
+                            "value": "BreakEvenRequestCount",
+                            "format": {
+                              "number": {}
+                            }
+                          },
+                          {
+                            "title": "Net saving",
+                            "value": "NetSaving",
+                            "format": {
+                              "currency": "USD"
+                            }
+                          },
+                          {
+                            "title": "Recovered",
+                            "value": "Recovered"
+                          }
+                        ],
+                        "title": "Compactions",
+                        "description": "Compaction cost includes the summary request and rebuilt cache. “Requests to recover” counts later requests whose savings cover that cost."
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "cost": {
+        "reference": {
+          "@block/column": {
+            "items": [
+              {
+                "@block/grid": {
+                  "cols": 4,
+                  "default_rows": 1,
+                  "items": [
+                    {
+                      "@block/stat": {
+                        "id": "thread_total_tokens",
+                        "title": "Tokens",
+                        "from": "thread_usage",
+                        "value": "ThreadTotalTokens",
+                        "format": {
+                          "number": {
+                            "compact": true
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "@block/stat": {
+                        "id": "thread_peak_context",
+                        "title": "Peak context used",
+                        "from": "thread_usage",
+                        "value": "PeakContextUsed",
+                        "format": "percent",
+                        "polarity": "negative"
+                      }
+                    },
+                    {
+                      "@block/stat": {
+                        "id": "thread_rate_limit",
+                        "title": "Latest rate limit used",
+                        "from": "thread_usage",
+                        "value": "LatestRateLimitUsed",
+                        "format": "percent",
+                        "polarity": "negative"
+                      }
+                    },
+                    {
+                      "@block/stat": {
+                        "id": "thread_open_time",
+                        "title": "Open time",
+                        "from": "thread_basics",
+                        "value": "OpenSeconds",
+                        "format": {
+                          "duration": {
+                            "input": "seconds"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "@block/use": "#/block/cost_detail"
+              },
+              {
+                "@block/context": {
+                  "extend": {
+                    "thread_token_trajectory": {
+                      "@expr/unbound_query": {
+                        "from": "token_updates",
+                        "select": [
+                          "Timestamp",
+                          "CumulativeInputTokens",
+                          "CumulativeOutputTokens",
+                          "CumulativeReasoningTokens",
+                          "ContextUsed",
+                          "PrimaryRateLimitUsed"
+                        ],
+                        "where": "SessionId = {SessionId:String}",
+                        "order_by": {
+                          "by": {
+                            "Timestamp": "asc"
+                          }
+                        },
+                        "limit": 10000
+                      }
+                    }
+                  },
+                  "@block/grid": {
+                    "cols": 2,
+                    "default_rows": 3,
+                    "items": [
+                      {
+                        "@block/plot": {
+                          "line_y": {
+                            "id": "thread_token_trajectory",
+                            "from": "thread_token_trajectory",
+                            "x": "Timestamp",
+                            "y": [
+                              "CumulativeInputTokens",
+                              "CumulativeOutputTokens",
+                              "CumulativeReasoningTokens"
+                            ],
+                            "label": ["input", "output", "reasoning"],
+                            "curve": "step-after",
+                            "scales": {
+                              "y": {
+                                "label": "Cumulative tokens",
+                                "format": {
+                                  "number": {
+                                    "compact": true
+                                  }
+                                }
+                              }
+                            },
+                            "title": "Token trajectory",
+                            "description": "Cumulative input, output, and reasoning token counters reported in the transcript."
+                          }
+                        }
+                      },
+                      {
+                        "@block/plot": {
+                          "line_y": {
+                            "id": "thread_context_trajectory",
+                            "from": "thread_token_trajectory",
+                            "x": "Timestamp",
+                            "y": ["ContextUsed", "PrimaryRateLimitUsed"],
+                            "label": ["context", "primary rate limit"],
+                            "scales": {
+                              "y": {
+                                "label": "Utilization",
+                                "format": "percent"
+                              }
+                            },
+                            "title": "Context and rate-limit pressure",
+                            "description": "Context-window utilization and primary rate-limit utilization as the thread progresses."
+                          }
+                        }
+                      }
+                    ]
+                  }
                 }
               }
             ]

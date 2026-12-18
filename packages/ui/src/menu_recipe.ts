@@ -2,7 +2,8 @@ import { defineSlotRecipe } from '@chakra-ui/react';
 import { menuAnatomy } from '@chakra-ui/react/anatomy';
 
 /**
- * Removes rounded corners from menu content and items. The menu recipe
+ * Removes rounded corners from menu content and items. Menu items use a pointer
+ * cursor because Chakra's `menuitem` cursor token is `default`. The menu recipe
  * supplies the background, border, shadow, and open/close animation through the
  * deep merge in `createSystem`.
  *
@@ -18,6 +19,7 @@ export const menuRecipe = defineSlotRecipe({
     },
     item: {
       borderRadius: 'none',
+      cursor: 'pointer',
     },
   },
   variants: {

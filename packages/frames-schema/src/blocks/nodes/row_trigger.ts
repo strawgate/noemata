@@ -42,7 +42,7 @@ type RowTriggerPeek = { peek: RowTriggerPeekProps };
 /**
  * What activating a row does, for blocks that render one mark per data row
  * (`@block/table` rows, `@block/waffle` cells, `@block/timeline` events and
- * captions).
+ * captions, `@block/flamegraph` frames).
  */
 export type RowTrigger = RowTriggerClick | RowTriggerLink | RowTriggerPeek;
 
@@ -67,7 +67,7 @@ const rowTriggerSchema = ts.exact<RowTrigger>()(
 
 /**
  * A row trigger slot (`row_trigger`, `cell_trigger`, `group_trigger`,
- * `event_trigger`, or timeline `labels.trigger`). An expression chooses one arm for the block,
+ * `event_trigger`, `node_trigger`, or timeline `labels.trigger`). An expression chooses one arm for the block,
  * not per row, so a template can select an arm from a parameter with
  * `@expr/case`. The selected arm's link target and triggerable are evaluated
  * against each row.

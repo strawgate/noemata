@@ -3,7 +3,10 @@ import { ts, type FromSchema } from '@noemata/tinyschema';
 import { projectConfigProperties } from './project_config.ts';
 import { clickHouseSharedSchema } from './db/db_clickhouse_config.ts';
 import { PROJECT_APP_TLS_VALUES } from './app/app_config.ts';
-import { projectCollectSchemaConfigSchema } from './collect/collect_config.ts';
+import {
+  projectCollectSchemaConfigSchema,
+  projectCollectSignalsConfigSchema,
+} from './collect/collect_config.ts';
 
 const port = ts.number({ minimum: 1, maximum: 65535 });
 
@@ -71,6 +74,7 @@ export const resolvedProjectConfigSchema = ts.robject({
             ts.robject({ external: ts.robject({ hosts: ts.string() }) }),
           ]),
           schema: projectCollectSchemaConfigSchema,
+          signals: projectCollectSignalsConfigSchema,
         },
         { required: ['schema'] },
       ),

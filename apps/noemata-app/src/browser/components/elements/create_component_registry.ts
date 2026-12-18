@@ -97,6 +97,10 @@ const componentLoaders: ComponentLoaders = {
     const { ColumnSelectorComponent } = await import('./table/column_selector_component.tsx');
     return () => ColumnSelectorComponent;
   },
+  '@element/flamegraph': async () => {
+    const { FlameGraphComponent } = await import('./flamegraph/flamegraph_component.tsx');
+    return () => FlameGraphComponent;
+  },
   '@element/waterfall': async () => {
     const { WaterfallComponent } = await import('./waterfall/waterfall_component.tsx');
     return () => WaterfallComponent;

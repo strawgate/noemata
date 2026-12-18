@@ -129,7 +129,7 @@ describe('recommendation detection on chDB', () => {
     },
   );
 
-  it('caps open recommendations using the shipped session recommendation limit', async () => {
+  it('caps open recommendations using the shipped installation recommendation limit', async () => {
     const detectors = JSON.parse(
       readFileSync(
         new URL(
@@ -140,7 +140,7 @@ describe('recommendation detection on chDB', () => {
       ),
     ) as {
       workflows: {
-        tool_schema_bloat: { execute: { threshold: { alert: { limit: number } } } };
+        context_overhead: { execute: { threshold: { alert: { limit: number } } } };
       };
     };
     const played = await playOccurrences({
@@ -153,7 +153,7 @@ describe('recommendation detection on chDB', () => {
           value: 'count()',
           alert: {
             levels: { info: { below: 3 } },
-            limit: detectors.workflows.tool_schema_bloat.execute.threshold.alert.limit,
+            limit: detectors.workflows.context_overhead.execute.threshold.alert.limit,
           },
           recommend: { title: { literal: 'Review' }, body: { literal: 'Review this instance.' } },
         },

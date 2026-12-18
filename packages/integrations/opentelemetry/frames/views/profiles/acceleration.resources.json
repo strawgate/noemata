@@ -1,0 +1,114 @@
+{
+  "resources": {
+    "profiles_deployment_environment_name": {
+      "enabled": {
+        "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/profiles_table_exists"
+      },
+      "column": {
+        "table": "profiles",
+        "expression": "ResourceAttributes['deployment.environment.name']"
+      }
+    },
+    "profiles_k8s_cluster_name": {
+      "enabled": {
+        "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/profiles_table_exists"
+      },
+      "column": {
+        "table": "profiles",
+        "expression": "ResourceAttributes['k8s.cluster.name']"
+      }
+    },
+    "profiles_k8s_container_name": {
+      "enabled": {
+        "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/profiles_table_exists"
+      },
+      "column": {
+        "table": "profiles",
+        "expression": "ResourceAttributes['k8s.container.name']"
+      }
+    },
+    "profiles_k8s_deployment_name": {
+      "enabled": {
+        "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/profiles_table_exists"
+      },
+      "column": {
+        "table": "profiles",
+        "expression": "ResourceAttributes['k8s.deployment.name']"
+      }
+    },
+    "profiles_k8s_namespace_name": {
+      "enabled": {
+        "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/profiles_table_exists"
+      },
+      "column": {
+        "table": "profiles",
+        "expression": "ResourceAttributes['k8s.namespace.name']",
+        "index": {
+          "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/index"
+        }
+      }
+    },
+    "profiles_k8s_node_name": {
+      "enabled": {
+        "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/profiles_table_exists"
+      },
+      "column": {
+        "table": "profiles",
+        "expression": "ResourceAttributes['k8s.node.name']"
+      }
+    },
+    "profiles_k8s_pod_name": {
+      "enabled": {
+        "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/profiles_table_exists"
+      },
+      "column": {
+        "table": "profiles",
+        "expression": "ResourceAttributes['k8s.pod.name']",
+        "index": {
+          "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/index"
+        }
+      }
+    },
+    "profiles_k8s_pod_uid": {
+      "enabled": {
+        "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/profiles_table_exists"
+      },
+      "column": {
+        "table": "profiles",
+        "expression": "ResourceAttributes['k8s.pod.uid']"
+      }
+    },
+    "profiles_sample_value": {
+      "enabled": false,
+      "column": {
+        "table": "profiles",
+        "expression": "if(empty(Values), toInt64(length(TimestampsUnixNano)), arraySum(Values))"
+      }
+    },
+    "profiles_service_instance_id": {
+      "enabled": {
+        "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/profiles_table_exists"
+      },
+      "column": {
+        "table": "profiles",
+        "expression": "ResourceAttributes['service.instance.id']"
+      }
+    },
+    "profiles_service_namespace": {
+      "enabled": {
+        "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/profiles_table_exists"
+      },
+      "column": {
+        "table": "profiles",
+        "expression": "ResourceAttributes['service.namespace']"
+      }
+    },
+    "profiles_stack_id": {
+      "enabled": false,
+      "column": {
+        "table": "profiles",
+        "expression": "cityHash64(StackHash, Addresses, LineNumbers, MappingFileNames)"
+      }
+    }
+  }
+}

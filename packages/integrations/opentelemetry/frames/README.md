@@ -23,15 +23,16 @@ hostmetrics, dockerstats, Kafka JMX and browser RUM).
 
 ## The tables
 
-The pack declares the seven tables written by the collector's ClickHouse
-exporter as `table` entries in `tables.resources.json` files. The entries
-match the columns, types, and sort keys of the tables created by collectors
-0.158.0 through 0.166.0 on ClickHouse 26.10. Collectors 0.165.0 and later
-create every column with `ZSTD(3)` instead of the declared `ZSTD(1)`, and
-collectors 0.164.0 and later add the skip index `idx_event_name` to
-`otel_logs`. When the deployment adopts a table that such a collector
-created, publication reports each column whose codec differs as a notice and
-changes nothing.
+The pack declares eight tables written by the collector's ClickHouse
+exporter. The seven log, trace, and metric entries match the columns, types,
+and sort keys created by collectors 0.158.0 through 0.166.0 on
+ClickHouse 26.10. Collectors 0.165.0 and later create every column with
+`ZSTD(3)` instead of the declared `ZSTD(1)`, and collectors 0.164.0 and later
+add the skip index `idx_event_name` to `otel_logs`. When the deployment adopts
+a table that such a collector created, publication reports each column whose
+codec differs as a notice and changes nothing. The `otel_profiles` entry
+declares the columns, types, codecs, `text` indexes, and sort key of the table
+that collector 0.166.0 creates.
 
 | Table                                | Signal                     | Entry in                   | Declared sort key                                                                      |
 | ------------------------------------ | -------------------------- | -------------------------- | -------------------------------------------------------------------------------------- |
@@ -42,6 +43,7 @@ changes nothing.
 | `otel_metrics_histogram`             | explicit-bucket histograms | `views/metrics_histogram/` | same as `otel_metrics_sum`                                                             |
 | `otel_metrics_exponential_histogram` | exponential histograms     | the pack root              | same as `otel_metrics_sum`                                                             |
 | `otel_metrics_summary`               | summaries                  | the pack root              | same as `otel_metrics_sum`                                                             |
+| `otel_profiles`                      | profile samples            | `views/profiles/`          | `(ServiceName, SampleType, toDateTime(Timestamp))`                                     |
 
 - **Who creates the tables.** `enabled` of each entry reads
   `collect.schema.owner` from the deployment settings, through the `enabled`
@@ -54,13 +56,14 @@ changes nothing.
     tables, publication compares nothing and sends no statement to them, and
     `noemata validate` checks the views against no declaration.
 - **Retention.** `retention` of each entry reads `collect.schema.default_retention`
-  and names `Timestamp` (logs, traces) or `TimeUnix` (metrics) as its column.
+  and names `Timestamp` (logs, traces, and profiles) or `TimeUnix` (metrics)
+  as its column.
   Publication sets the table's `TTL` to that duration. Without the setting
   the entries declare no retention and publication leaves a table's `TTL`
   clause as it is. With `collector`, the exporter's `ttl` sets the retention.
 - **What a view table reads.** With `noemata`, `logs`, `traces`,
-  `metrics_sum`, `metrics_gauge` and `metrics_histogram` bind to the entry in
-  their folder, so a column the entry does not list is unknown to the view.
+  `metrics_sum`, `metrics_gauge`, `metrics_histogram`, and `profiles` bind to
+  the entry in their folder. The view cannot use columns omitted from its entry.
   With `collector`, they read the columns that the catalog lists for the
   table. No view reads `otel_metrics_exponential_histogram` or
   `otel_metrics_summary`; the pack root declares them so that publication
@@ -84,6 +87,12 @@ changes nothing.
     `DateTime`. Publication does not adopt the table.
     Recreate the table in the declared layout, or set `collect.schema` to
     `{ "collector": {} }`.
+- **Profiles need a profiles pipeline.** The exporter writes
+  `otel_profiles` only in a collector that runs a `profiles` pipeline with
+  the `service.profilesSupport` feature gate. Setting
+  `collect.signals.profiles` to `true` adds the pipeline and feature gate to
+  the collector that Noemata manages. The table's `text` indexes require
+  ClickHouse 26.2 or later.
 - **Objects the pack does not declare.** No entry declares
   `otel_traces_trace_id_ts` or the materialized view
   `otel_traces_trace_id_ts_mv` that fills it, and no view reads them. With
@@ -140,6 +149,7 @@ build on them via `imports` / `view.tables[].from.frame`:
 | `@opentelemetry/views/metrics_sum`       | `otel_metrics_sum`            |
 | `@opentelemetry/views/metrics_gauge`     | `otel_metrics_gauge`          |
 | `@opentelemetry/views/metrics_histogram` | `otel_metrics_histogram`      |
+| `@opentelemetry/views/profiles`          | `otel_profiles`               |
 | `@opentelemetry/views/combined`          | all five                      |
 | `@opentelemetry/views/alerts`            | `otel_logs` (alert records)   |
 | `@opentelemetry/views/recommendations`   | `otel_logs` (recommendations) |
@@ -1376,6 +1386,202 @@ Three things to know before reading a number off them:
   variant opts out and names its host by hand
   (`HostName = {HostName:String}`).
 
+### Profiles (`@opentelemetry/views/profiles`)
+
+The `profiles` view reads one row per OTLP sample from `otel_profiles` and
+uses `Timestamp` as its time column. Resource, scope, profile, and sample
+attributes are maps. The stack is stored in parallel arrays
+`Addresses`, `FunctionNames`, `FileNames`, `LineNumbers`, and
+`MappingFileNames`, with one entry per frame in **leaf-first** order. An
+inlined location contributes one entry per line, with the caller last.
+`Timestamp` is the profile start time. `TimestampsUnixNano` holds occurrence
+times.
+
+The view exposes resource scalars from `logs` and `traces` under the same names
+(`ServiceNamespace`, `ServiceVersion`, `DeploymentEnvironment`, `HostName`,
+`K8sClusterName`, `K8sNamespaceName`, `K8sNodeName`, `K8sPodName`,
+`K8sContainerName`, `K8sWorkloadKind`, `K8sWorkloadName`, the other `K8s*`
+names, `Cloud*`, `HostType`, and `HostFamily`), plus:
+
+| Scalar                                               | Expression                                                                                            |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `ContainerId`                                        | `ResourceAttributes['container.id']`                                                                  |
+| `ProcessPid`, `ProcessExecutableName`, `ProcessPath` | `ResourceAttributes['process.pid']`, `['process.executable.name']`, and `['process.executable.path']` |
+| `ThreadName`                                         | `SampleAttributes['thread.name']`                                                                     |
+| `IsOnCpu`                                            | `SampleType = 'samples' AND PeriodType = 'cpu'`                                                       |
+| `IsTraceLinked`                                      | `TraceId != ''`                                                                                       |
+| `StackId`                                            | `cityHash64(StackHash, Addresses, LineNumbers, MappingFileNames)`                                     |
+| `SampleValue`                                        | `if(empty(Values), toInt64(length(TimestampsUnixNano)), arraySum(Values))`                            |
+
+The eBPF profiler reports an executable basename such as `clickhouse`.
+Hostmetrics reports the kernel process name, such as `clickhouse-server`,
+truncated to 15 characters. `ProcessExecutableName` holds the profiler's value.
+Join profiled processes to `host_processes` by `HostName` and `ProcessPid`. In
+demo data, names differed for 13 of 322 PIDs present in both sources. Those
+PIDs accounted for two thirds of profiled CPU.
+
+| Measure                                   | Expression                                                                                                                                                                                               | Notes                                                                  |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `ProfileValue`                            | `sum(SampleValue)`                                                                                                                                                                                       | The flame graph value of a stack, in the sample type's unit            |
+| `FrameLabels`                             | Per frame, `FunctionNames[i]`; otherwise the mapping file and address, the address alone, or `'[unknown]'` when neither is available                                                                     | Group by `StackId`                                                     |
+| `MergedFrameLabels`                       | `FrameLabels` with each run of two or more consecutive frames that have no function name and the same mapping file replaced by one `<mapping> (unresolved)` frame, or `[unknown]` without a mapping file | Group by `StackId`; `FrameRunStarts` marks the first frame of each run |
+| `MergedFrameFiles`, `MergedFrameBinaries` | `FileNames` and `MappingFileNames` at the first frame of each run, aligned with `MergedFrameLabels`                                                                                                      | Group by `StackId`                                                     |
+| `CpuTimeSeconds`                          | `sumIf(SampleValue * Period, IsOnCpu) / 1e9`                                                                                                                                                             | On-CPU time                                                            |
+| `CpuCores`                                | `CpuTimeSeconds` divided by the time grain in seconds                                                                                                                                                    | Average busy cores                                                     |
+
+`@block/flamegraph` reads one row per call-tree node. The Profile tab folds
+each on-CPU stack into its root-first prefixes and sums `CpuTimeSeconds` per
+node (`tabs/profile.templates.json#/expr/profile_nodes`):
+
+```sql
+WITH stacks AS (
+  SELECT arrayReverse(MergedFrameLabels) AS path_frames, CpuTimeSeconds AS weight
+  FROM profiles WHERE IsOnCpu GROUP BY StackId
+), paths AS (
+  SELECT path_frames, weight, sum(weight) OVER () AS total,
+    arrayCumSum(arrayMap((frame, position) -> cityHash64(position, frame),
+      path_frames, arrayEnumerate(path_frames))) AS path
+  FROM stacks
+)
+SELECT path[depth] AS node_id, any(if(depth = 1, NULL, path[depth - 1])) AS parent_id,
+  any(path_frames[depth]) AS label,
+  if(match(label, '(^| )0x[0-9a-f]+$|^[[]unknown[]]$| [(]unresolved[)]$'), 'unsymbolized', 'symbolized') AS frame_kind,
+  sum(weight) AS value, sumIf(weight, depth = length(path_frames)) AS self
+FROM paths ARRAY JOIN arrayEnumerate(path_frames) AS depth
+GROUP BY node_id
+HAVING value >= any(total) * 0.001
+```
+
+- **Use `sum(weight) OVER ()` for the trim total.** A scalar subquery over
+  `stacks` repeats the per-stack step.
+- **Keep the trim.** Without `HAVING`, the result has one node per frame in
+  every stack. The 0.1% threshold keeps the result under 5,000 nodes.
+- **Filter by one sample type** and, where the page has one, by `ServiceName`.
+  The sort key prunes by service, sample type, and time.
+- **Merge unresolved runs.** The eBPF profiler does not symbolize native
+  frames. Interpreted runtimes
+  (`node`, `python3.14`, `libc.so.6`) and stripped binaries (`clickhouse`,
+  `envoy`) therefore produce runs of address-only frames. The Profile tab folds
+  each run within one binary into one `MergedFrameLabels` entry. Runs of
+  different depths at the same call-tree position share a node because the
+  merged label does not include frame count. Runs from different binaries stay
+  separate.
+- **Frame colour comes from the label.** Labels ending in `0x<hex>` or
+  ` (unresolved)`, and labels equal to `[unknown]`, are unsymbolized. A
+  `detail` column with `file:line` requires `FileNames` and `LineNumbers`. In
+  the measured query, adding `detail` increased query time by 43%.
+
+#### The Profile tab
+
+Backend and metrics-only service pages, host pages, pod pages, and process
+(PID) pages include a `profile` section
+(`tabs/profile.templates.json#/block/body`). It filters profiles by service,
+host, pod, or the PID page's `HostName` and `ProcessPid`. The PID page's
+`overview` section shows hostmetrics data. The executable page
+(`processes/{ProcessName}`) has no sections because its `{ProcessPid}` child
+route would also match a section path.
+
+- **Profiled CPU**: `CpuCores` per bucket, on-CPU rows only.
+- **On-CPU time**: the `profile_nodes` flame graph, sized by CPU time and
+  formatted as a duration. Symbolized frames are teal; unsymbolized frames are
+  red.
+- **Frame drawer**: the action button on a frame opens `#/block/frame_detail`.
+  The drawer shows CPU time, self time, frame type, estimated cost, and the
+  services, pods, hosts, and processes in on-CPU stacks through that frame at
+  its call-tree position. A single entity links to its page. Multiple entities
+  show a count that opens a table ordered by CPU time; no entities show a dash.
+- **Process links**: process links use the hostmetrics process name when a
+  series matches by `HostName` and `ProcessPid`. Otherwise, they use the
+  profiler's executable name. The PID page's Profile tab can still show the
+  process when hostmetrics has no matching series; its Overview has no data.
+- **Cost**: the drawer and each table row estimate on-demand CPU
+  cost per year from profiled CPU time and the host's `host.type`,
+  `cloud.provider`, and `cloud.region`, using
+  `cloud_pricing.templates.json#/expr/compute_prices`. CPU time is multiplied
+  by the vCPU-hour price and scaled from the selected window to a year. The
+  drawer shows total cost, self cost, and the share of frame CPU time without
+  a matching price. Unpriced CPU adds no cost. The Hosts table shows the price
+  that covers most of each host's CPU time, or the reason no price is
+  available. The estimate assumes freed CPU reduces spending and excludes
+  idle node capacity. The drawer query recomputes each stack's path and keeps
+  stacks whose path contains the frame's `node_id`, matching the fold's rows.
+- **Service link**: on host and pod pages, the fold is
+  `profile_nodes_by_service`, which adds a `service` column. The column holds
+  the service name when every stack through the node comes from one service
+  and is empty otherwise. A frame with a service links to that service's
+  page: a modified click or the context menu of the action button follows the
+  link, and a plain click opens the drawer. Service pages pass
+  `frame_link: "none"` to `#/block/body` and use `profile_nodes`, because
+  every frame belongs to the page's service. Adding a per-stack aggregate to
+  the fold of one service raised its time from 172 ms to 214 ms and its peak
+  memory from 785 MiB to 1,350 MiB on 2 million rows; on a host or pod range
+  the difference was within run-to-run variation.
+- **Top functions by self time**: the ten labels with the largest `self`
+  values in `profile_nodes`. A second query reads the folded rows; it does not
+  read a table. Frames below the trim threshold are excluded.
+- **Function drawer**: selecting a top-function row opens `#/block/function_detail`
+  for every frame with that label, including frames below the flame graph's
+  trim threshold. It shows CPU time, self time, share of on-CPU time, estimated
+  cost, source, callers, callees, and the frame drawer's entity rows. Source,
+  caller, and callee rows show one value or a count that opens a table. Rows
+  without values show `None`. Source rows distinguish binaries that share a
+  function label; the file is empty when the profiler did not symbolize a
+  frame. Recursive functions count each stack once, at the leaf-most
+  occurrence.
+- When no on-CPU samples match and `collect.signals.profiles` is `true`, a
+  panel explains the profiles-pipeline requirement and the eBPF profiler's
+  `service.name` requirement. When the setting is not `true`, the panel says
+  that profiles are not enabled and how to enable them.
+
+At 1,600 × 1,200, the Profile tab is about 790 px tall. The host page ends
+at about 1,185 px and the service page at about 960 px.
+
+- **One sample type.** The tab reads `IsOnCpu` rows. Shipped pipelines write
+  on-CPU rows; adding another type, such as off-CPU or heap, needs a
+  `?sample=` switch in the tab, a weight and format for each type (off-CPU
+  `SampleValue` in nanoseconds, `inuse_*` heap types read at one instant
+  instead of summed), and a predicate scalar like `IsOnCpu` for each type.
+- **No namespace, cluster, node, or workload tab.** A namespace or cluster
+  range includes stacks from every service and exceeds the interactive bound
+  below at a day. Kubernetes node and workload pages have no sections; a
+  node's profile is on its host page.
+- **A missing `otel_profiles` table.** Under `collect.schema: { "collector": {} }`
+  the table exists only when the collector runs a profiles pipeline. Unless
+  `collect.signals.profiles` is `true`, the `otel_profiles_empty` inline view
+  (`views/profiles/tables.resources.json`) replaces the table with
+  `null('<columns>')`, which returns no rows, and the pack's `column` entries on
+  `profiles` are disabled. When the setting is `true` and the table is missing,
+  the Profile tab shows the `UNKNOWN_TABLE` error, `noemata test` fails every
+  route of the service, host, and pod frames, and publication refuses the
+  `column` entries.
+- **Interactive bound.** In the measured query, the fold stayed under 2 s
+  for up to about 10 million rows in range with up to 200 thousand distinct
+  stacks, such as one large
+  service over 7 days. All services over a day of a busy fleet exceeded that
+  bound.
+
+- **`SampleValue` is the weight of a row.** The eBPF profiler's on-CPU rows
+  have an empty `Values` and one timestamp per occurrence, so
+  `arraySum(Values)` is 0 for them. pprof-derived rows and the profiler's
+  off-CPU and heap rows carry their weight in `Values`. Use `SampleValue` to
+  sum both row types.
+- **Sum only one sample type.** Each sample type is its own profile, and
+  units differ (`count`, `nanoseconds`, `bytes`). Filter by `SampleType` (and
+  `PeriodType`) before summing. `inuse_*` heap types describe one instant,
+  so summing them across profiles does not produce a meaningful reading.
+- **Group by `StackId`.** The exporter's `StackHash` hashes only function and
+  file names, so unsymbolized native stacks of equal depth can share a hash.
+  `StackId` also hashes the addresses, line numbers, and mapping files.
+- **`ServiceName` is empty for a process that names no service.** The eBPF
+  profiler (0.166.0) sets `service.name` when a process publishes an
+  OpenTelemetry process context or has `OTEL_SERVICE_NAME` or
+  `OTEL_RESOURCE_ATTRIBUTES` in its environment. Otherwise, the exporter
+  writes `''`. Use a processor such as `transform` to set `service.name` when
+  the leading sort-key column must distinguish those processes.
+- **Unsymbolized frames.** The exporter drops build IDs, mapping offsets, and
+  frame types. A native frame without a name is labelled by its mapping file
+  and address; the table lacks the data needed to symbolize it later.
+
 ## Identity rules
 
 One scalar owns each entity's identity. Read these before deriving your own:
@@ -1482,11 +1688,18 @@ ship with `enabled: true`: `logs_k8s_cluster_name`, `logs_k8s_container_name`,
 `logs_k8s_deployment_name`, `logs_k8s_namespace_name`, `logs_k8s_node_name`,
 `logs_k8s_pod_name`, `logs_k8s_pod_uid` and
 `logs_deployment_environment_name`, each storing
-`ResourceAttributes['<key>']`. Every other entry ships with `enabled: false`.
-A disabled entry is validated and is not installed.
+`ResourceAttributes['<key>']`. Ten `column` entries of `views/profiles/` are
+enabled unless the collector owns the tables and `collect.signals.profiles` is
+not `true`. They store the ten keys whose `__otel_materialized_*` columns the
+exporter creates on `otel_profiles`: the same eight keys, as
+`profiles_k8s_*` and `profiles_deployment_environment_name`, and
+`profiles_service_namespace` and `profiles_service_instance_id`. Every other
+entry ships with `enabled: false`. A disabled entry is validated and is not
+installed.
 
-Publication installs the eight entries on `otel_logs` with either owner of
-`collect.schema`, and waits for the mutations it starts:
+Publication installs these entries on `otel_logs` and `otel_profiles` with
+either owner of `collect.schema`, and waits for the mutations it starts. The
+rules below name the logs entries; the profiles entries behave the same way:
 
 - **Column.** The exporter's `__otel_materialized_<key>` column of the same
   expression satisfies an entry, and publication adds no column. On a table
@@ -1525,6 +1738,11 @@ The folder of `views/<name>.frame.json` is `views/<name>/`:
   `metrics_histogram`.
 - `views/hosts/` — the rollups of `hostmetrics`, `hostmetrics_gauges` and
   `host_processes`.
+- `views/profiles/` — the `otel_profiles` table entry, the `otel_profiles_empty`
+  inline view, and the `profiles_*`
+  stored columns: the ten exporter keys, and the disabled
+  `profiles_stack_id` and `profiles_sample_value`, which store the
+  expressions of `StackId` and `SampleValue`.
 
 `views/combined` imports the signal views and `views/alerts`, and
 `views/hosts` imports `metrics_sum` and `metrics_gauge`. Each page imports
@@ -1945,7 +2163,7 @@ as a link hint (below).
 | `@opentelemetry/traces/{TraceId}`                                               | One request, titled by its root span: the trace status, start time, the root span's service, pod and node (each hidden when empty), then duration, span, service and error counts. When the span carries a cluster name, pod and node open their Kubernetes pages. The page also shows a cross-service waterfall sized to the span count (16 rows visible, scroll beyond), the spans table and the trace's log lines. Waterfall and spans table open the same span drawer. ±48 h id lookup |
 | `@opentelemetry/hosts`                                                          | Every machine in one table: platform and zone or OS and architecture, then cores and memory, beneath the name; CPU and memory sparks with busy and used shares, load 1m, uptime, a Kubernetes node link, node condition, last seen. A node and its host are one row                                                                                                                                                                                                                        |
 | `@opentelemetry/hosts/{HostName}`                                               | One machine: identity facts, the detections rail, a Kubernetes node strip with links to the cluster and node pages, then the sections the probe allows. 1 h window                                                                                                                                                                                                                                                                                                                         |
-| `@opentelemetry/hosts/{H}/{overview,memory,disk,network,processes}`             | One section of the host page (below)                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `@opentelemetry/hosts/{H}/{overview,memory,disk,network,processes,profile}`     | One section of the host page (below)                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `@opentelemetry/hosts/{H}/processes/{ProcessName}`                              | One executable: instances, CPU, memory, open files and last seen as stats, CPU by state, resident memory, open files and instance count over time, and a row per PID with its command line beneath. 1 h window                                                                                                                                                                                                                                                                             |
 | `@opentelemetry/hosts/{H}/processes/{ProcessName}/{ProcessPid}`                 | One instance: command line, executable, owner, parent PID, five stats, CPU by state, resident memory, threads and open files. 1 h window                                                                                                                                                                                                                                                                                                                                                   |
 | `@opentelemetry/k8s`                                                            | Every cluster the cluster receiver reports, with its UID and node count. A row opens the cluster                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -1954,7 +2172,7 @@ as a link hint (below).
 | `@opentelemetry/k8s/{C}/namespaces`                                             | Every namespace: workloads, pods with the phase split beneath, open alerts, restarts in the window with their per-bucket bars, CPU and memory. A row opens the namespace                                                                                                                                                                                                                                                                                                                   |
 | `@opentelemetry/k8s/{C}/namespaces/{K8sNamespaceName}`                          | One namespace: `overview` and `pods` sections (below)                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `@opentelemetry/k8s/{C}/namespaces/{Ns}/workloads/{K8sWorkloadKind}/{W}`        | One workload of one kind. Deployments, StatefulSets, DaemonSets and ReplicaSets: facts, replicas available vs desired, restarts per bucket by pod, CPU and memory by pod, and its pods. CronJobs: active jobs, run counts, a Runs table that opens each Job, and its pods. Jobs: active, succeeded and failed pods, completions, parallelism, the owning CronJob, and its pods                                                                                                             |
-| `@opentelemetry/k8s/{C}/namespaces/{Ns}/pods/{K8sPodName}`                      | One pod: facts, then `overview` (usage vs request and limit, restarts, network, containers, traffic served), `logs` and `events` sections                                                                                                                                                                                                                                                                                                                                                  |
+| `@opentelemetry/k8s/{C}/namespaces/{Ns}/pods/{K8sPodName}`                      | One pod: facts, then `overview` (usage vs request and limit, restarts, network, containers, traffic served), `logs`, `events` and `profile` sections                                                                                                                                                                                                                                                                                                                                       |
 | `@opentelemetry/k8s/{C}/namespaces/{Ns}/pods/{P}/containers/{K8sContainerName}` | One container of one pod: state, last exit, ready, image, pod, workload and node links, then `overview` (usage vs request and limit, restarts, waiting and terminated reasons), `logs` (stdout and stderr) and `events` sections                                                                                                                                                                                                                                                           |
 | `@opentelemetry/k8s/{C}/namespaces/{Ns}/services/{K8sServiceName}`              | One Service: the detections rail and its endpoint counts by type and condition                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `@opentelemetry/k8s/{C}/namespaces/{Ns}/hpas/{K8sHpaName}`                      | One HorizontalPodAutoscaler: the detections rail and its current, desired, minimum and maximum replicas. A row opens the workload it scales                                                                                                                                                                                                                                                                                                                                                |
@@ -1973,7 +2191,7 @@ Hub sections:
 | `reliability`    | Fleet triage: Service and Environment filters, failed requests / error rate / services with failures / log errors against the comparison window (one day earlier by default), failed requests per bucket by the top five services beside log errors per bucket by severity, **Where failures land** (eight services by failures, with their share), and **Error clusters** — exception span events and error logs clustered by service and masked message, each row opening the latest example with its stack trace and trace hop                                                                                         |
 
 Host page sections, gated by one probe over `hostmetrics` (`host_facts.Sections`):
-`overview`, `memory` and `disk` render for every host, `network` when
+`overview`, `memory`, `disk` and `profile` render for every host, `network` when
 `system.network.io` was reported, and `processes` when
 `system.processes.count` was.
 
@@ -1984,6 +2202,7 @@ Host page sections, gated by one probe over `hostmetrics` (`host_facts.Sections`
 | `disk`      | Filesystems per mount (device and type beneath; used, total, share, inodes), throughput beside operations, operation latency beside pending operations                                                                                                                                                                                                                                                                                                                                                                                              |
 | `network`   | Received / transmitted / TCP connection / listening socket stats, throughput beside packets, TCP connections by state beside dropped packets, and the per-interface table                                                                                                                                                                                                                                                                                                                                                                           |
 | `processes` | Process count stats, process count by status over time, and every process the collector can read with its command line beneath, CPU and memory with their share of the machine, threads and open files; a row click opens the process page                                                                                                                                                                                                                                                                                                          |
+| `profile`   | The shared Profile tab ([Profiles](#profiles-opentelemetryviewsprofiles)) over every process on the host whose profile rows carry the host's `HostName`                                                                                                                                                                                                                                                                                                                                                                                             |
 
 The Overview section is the **landing surface**. Its filters sit above the
 detections rail. Below the rail:
@@ -2133,7 +2352,8 @@ by kind:
   `frontend`, the raw-span query used 1,087 ms of CPU. A hand-written query
   over the installed 1m rollup used 103 ms of CPU and decompressed 6.5 MB; the
   new targets were not installed on the demo, so this measurement estimates
-  their performance.
+  their performance. · Profile (the shared Profile tab; see
+  [Profiles](#profiles-opentelemetryviewsprofiles)).
 - **browser** — Overview (the rail; page load p75, sessions, JS errors and
   sessions with an error; the LCP / INP / CLS p75 tiles, each stating when no
   `webvitals` span carried its metric; page views per bucket beside
@@ -2152,7 +2372,7 @@ by kind:
 - **metrics_only** — Overview (the counter and gauge families the service
   reports, with series counted by resource and data-point attributes,
   points, last seen and, for gauges, the range of series' last readings) · Logs ·
-  Infrastructure.
+  Infrastructure · Profile.
 
 Core Web Vitals are evaluated at **p75** against the official thresholds
 everywhere they appear: LCP 2500 / 4000 ms, INP 200 / 500 ms, CLS 0.1 / 0.25
@@ -2170,7 +2390,9 @@ blocks per panel group (`filters`, `rail`, `kpis`, `service_map`, …) plus a
 every panel group is addressable by name. The service page's arms live the
 same way in `services/{ServiceName}/{backend,browser}.templates.json` under
 `backend_<tab>` / `browser_<tab>` ids, the host page's sections in
-`hosts/{HostName}/tabs/<section>.templates.json`, and a listing with more
+`hosts/{HostName}/tabs/<section>.templates.json`, the Profile tab that
+service, host and pod pages share in `tabs/profile.templates.json`, and a
+listing with more
 than one panel group keeps its own file beside the frame
 (`services/inventory.templates.json`, `hosts/inventory.templates.json`); a
 single-panel listing is authored inline.

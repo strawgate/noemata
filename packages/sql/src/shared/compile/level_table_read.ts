@@ -1,7 +1,9 @@
+import { NodeRead } from '../node_read.ts';
 import type { QueryDialect } from '../query_dialect.ts';
 import type { QueryRenderContext, QuerySelectNode } from '../query_node.ts';
 import type { LevelDemandResult, ReplacedExpressions } from './level_demand.ts';
 import { levelDemand } from './level_demand.ts';
+import { referencesNameOutsideFrom } from './user_query.ts';
 import type { ViewSpec, ViewTableSpec } from './view_spec.ts';
 
 /**
@@ -21,6 +23,7 @@ export class LevelTableRead {
   readonly #dialect: QueryDialect;
   /** The demand of the select, computed on the first {@link demand} call. */
   #demand: LevelDemandResult | undefined;
+  #outside: boolean | undefined;
 
   constructor(
     alias: string,
@@ -41,6 +44,15 @@ export class LevelTableRead {
   /** The view spec of the level. */
   get spec(): ViewSpec {
     return this.#spec;
+  }
+
+  /** Whether this select names the table outside FROM or contains unreadable text. */
+  get referencesOutsideFrom(): boolean {
+    return (this.#outside ??= referencesNameOutsideFrom(
+      NodeRead.of(this.select),
+      this.alias,
+      this.#dialect,
+    ));
   }
 
   /** What the select reads from the declared table (see `levelDemand`). */

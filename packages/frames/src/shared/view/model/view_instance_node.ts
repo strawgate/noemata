@@ -71,8 +71,8 @@ export interface ViewInstanceBody {
  * The instance owns its kept values. Disposing it releases them, and a later
  * read that would build one throws `NodeHostDisposedError`.
  *
- * The discovered resources, the filters, the window, the clock, the fusion
- * option and the candidate resources are inputs of a compile and not parts of
+ * The discovered resources, the filters, the window, the clock and the
+ * candidate resources are inputs of a compile and not parts of
  * the instance (`ViewCompiler`).
  */
 export class ViewInstanceNode

@@ -98,28 +98,20 @@ describe('alias-decoupled view tables (ClickHouse integration)', () => {
     expect(Number(rows[0].c)).toBe(2);
   });
 
-  it('fuses a passthrough `SELECT *` over a filtered renaming alias', async () => {
-    // Passthrough shape: the compiler replaces the whole query with the alias's
-    // projection (`SELECT * FROM <phys> WHERE …`), so the FUSE path must resolve
-    // the physical table, not the alias name.
+  it('filters all columns through a renamed table', async () => {
     const rows = await runCompiled('SELECT * FROM errors');
     expect(rows).toHaveLength(2);
     expect(rows.every((row) => row.SeverityText === 'ERROR')).toBe(true);
   });
 
-  it('fuses a clause-bearing raw passthrough over a renaming alias (FROM rewritten)', async () => {
-    // ORDER BY / LIMIT route the passthrough through the fusion re-render,
-    // which must also rewrite `FROM errors` to the physical table — the fused
-    // statement keeps no CTE to bind the alias.
+  it('orders and limits the rows of a renamed table', async () => {
     const rows = await runCompiled('SELECT * FROM errors ORDER BY Body ASC LIMIT 1');
     expect(rows).toHaveLength(1);
     expect(rows[0].Body).toBe('again');
     expect(rows[0].SeverityText).toBe('ERROR');
   });
 
-  it('collapses a structured single-table query over a renaming alias', async () => {
-    // The inline collapse rewrites the structured `from` slot to the physical
-    // relation and folds the alias WHERE — the SQL must run with no CTE level.
+  it('applies a structured query predicate to a filtered table', async () => {
     const rows = await runCompiledNode(
       structuredQueryToNode({
         select: [{ as: { c: 'count()' } }],
@@ -130,9 +122,7 @@ describe('alias-decoupled view tables (ClickHouse integration)', () => {
     expect(Number(rows[0].c)).toBe(1);
   });
 
-  it('lifts a renaming alias scalar to a CSE that resolves against the physical FROM', async () => {
-    // A view scalar referenced through the collapse becomes a top-level CSE
-    // whose column references must resolve against the rewritten physical FROM.
+  it('resolves row scalar inputs on a renamed table', async () => {
     const view = buildView({
       tables: {
         errors: tableBinding({

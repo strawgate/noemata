@@ -14,9 +14,6 @@ exports[`reads each pack rollup by its measure names at every window edge 1`] = 
     "none": "read compactions_1h_c596e0 edges none",
     "start": "read compactions_1h_c596e0 edges start",
   },
-  "@claude_code/views/logs/acceleration.resources.json#event_entrypoints": {
-    "none": "no declared measure is a name of the view table",
-  },
   "@claude_code/views/logs/acceleration.resources.json#event_sessions": {
     "both": "read event_sessions_1h_c596e0 edges both",
     "end": "read event_sessions_1h_c596e0 edges end",
@@ -41,12 +38,6 @@ exports[`reads each pack rollup by its measure names at every window edge 1`] = 
     "none": "read event_sessions_1h_c596e0 edges none",
     "start": "read event_sessions_1h_c596e0 edges start",
   },
-  "@claude_code/views/logs/acceleration.resources.json#lifecycle_events": {
-    "both": "read lifecycle_events_1h_c596e0 edges both",
-    "end": "read lifecycle_events_1h_c596e0 edges end",
-    "none": "read lifecycle_events_1h_c596e0 edges none",
-    "start": "read lifecycle_events_1h_c596e0 edges start",
-  },
   "@claude_code/views/logs/acceleration.resources.json#llm_requests": {
     "both": "read llm_requests_1h_c596e0 edges both",
     "end": "read llm_requests_1h_c596e0 edges end",
@@ -61,12 +52,6 @@ exports[`reads each pack rollup by its measure names at every window edge 1`] = 
   },
   "@claude_code/views/logs/acceleration.resources.json#plugin_loads": {
     "none": "no declared measure is a name of the view table",
-  },
-  "@claude_code/views/logs/acceleration.resources.json#retention_sweeps": {
-    "both": "read retention_sweeps_1h_c596e0 edges both",
-    "end": "read retention_sweeps_1h_c596e0 edges end",
-    "none": "read retention_sweeps_1h_c596e0 edges none",
-    "start": "read retention_sweeps_1h_c596e0 edges start",
   },
   "@claude_code/views/logs/acceleration.resources.json#session_llm_requests": {
     "both": "read session_llm_requests_1h_c596e0 edges both",
@@ -97,12 +82,6 @@ exports[`reads each pack rollup by its measure names at every window edge 1`] = 
     "end": "read tool_decisions_1h_c596e0 edges end",
     "none": "read tool_decisions_1h_c596e0 edges none",
     "start": "read tool_decisions_1h_c596e0 edges start",
-  },
-  "@claude_code/views/logs/acceleration.resources.json#tool_definitions": {
-    "both": "read tool_definitions_1h_c596e0 edges both",
-    "end": "read tool_definitions_1h_c596e0 edges end",
-    "none": "read tool_definitions_1h_c596e0 edges none",
-    "start": "read tool_definitions_1h_c596e0 edges start",
   },
   "@claude_code/views/logs/acceleration.resources.json#tool_executions": {
     "both": "read tool_executions_1h_c596e0 edges both",
@@ -142,12 +121,6 @@ exports[`reads each pack rollup by its measure names at every window edge 1`] = 
     "end": "read approval_waits_1h_7021fa edges end",
     "none": "read approval_waits_1h_7021fa edges none",
     "start": "read approval_waits_1h_7021fa edges start",
-  },
-  "@claude_code/views/spans/acceleration.resources.json#llm_request_installations": {
-    "both": "read llm_request_installations_1h_7021fa edges both",
-    "end": "read llm_request_installations_1h_7021fa edges end",
-    "none": "read llm_request_installations_1h_7021fa edges none",
-    "start": "read llm_request_installations_1h_7021fa edges start",
   },
   "@claude_code/views/spans/acceleration.resources.json#llm_request_spans": {
     "both": "read llm_request_spans_1h_7021fa edges both",

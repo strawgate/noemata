@@ -76,7 +76,8 @@ multipart external tables, error shapes). This step requires Docker.
 
 - `createClickHouseFramesDB({ engine })`
   (`server/frames/clickhouse_frames_db.ts`) selects the engine for each
-  dataset's seven OTel tables. With `Memory`, `memoryTableDDL`
+  dataset's collector tables listed in `COLLECTOR_TABLES`. With `Memory`,
+  `memoryTableDDL`
   (`shared/testing/memory_table_ddl.ts`) keeps each table's columns and removes
   skip indexes and clauses after the engine. `MergeTree` uses the schema as
   written.

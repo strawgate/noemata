@@ -21,8 +21,9 @@ export type MeasuredRef<T> = ((node: T | null) => void) & { current: T | null };
  * Tracks the width and height of a DOM element via `ResizeObserver`.
  *
  * Pass the returned `ref` to the element. Mounts and unmounts update state so
- * the observer tracks the attached node. Read `ref.current` in effects and
- * handlers.
+ * the observer tracks the attached node. Read `ref.current` in handlers, and
+ * depend on `element` in an effect that attaches to the node, so the effect
+ * runs again when a conditional render replaces the node.
  */
 export function useDimensions<T extends HTMLElement = HTMLDivElement>() {
   const [element, setElement] = useState<T | null>(null);
@@ -102,6 +103,7 @@ export function useDimensions<T extends HTMLElement = HTMLDivElement>() {
 
   return {
     ref,
+    element,
     width: dimensions.width,
     height: dimensions.height,
     dimensions,

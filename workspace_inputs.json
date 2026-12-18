@@ -264,6 +264,7 @@
         "packages/demo/src/exporter_tables.test.ts",
         "packages/demo/src/k8s_attributes_parity.test.ts",
         "packages/demo/src/k8s_events_reload.test.ts",
+        "packages/demo/src/profiler.test.ts",
         "packages/demo/src/rendered_inputs.test.ts"
       ],
       "inputs": ["packages/demo/k8s/**", "packages/demo/shop/**"]

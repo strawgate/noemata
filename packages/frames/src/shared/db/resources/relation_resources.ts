@@ -38,7 +38,7 @@ function buildResources(relation: ViewRelationNode): readonly ResourceNode[] {
       tables.set(host.frameId, resolution);
     }
     // Validation reports why a relation is missing or cannot use resources.
-    if ('missing' in resolution) {
+    if (!('table' in resolution)) {
       return [];
     }
     const { table } = resolution;

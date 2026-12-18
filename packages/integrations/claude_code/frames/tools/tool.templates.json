@@ -153,7 +153,7 @@
             "from": {
               "@expr/query": {
                 "from": "tool_executions",
-                "select": ["Timestamp", "SessionId", "DurationMs", "ToolInput"],
+                "select": ["Timestamp", "SessionId", "DurationMs", "ToolInputLabel"],
                 "order_by": {
                   "by": {
                     "Timestamp": "desc"
@@ -186,7 +186,7 @@
               },
               {
                 "title": "Input",
-                "value": "ToolInput"
+                "value": "ToolInputLabel"
               },
               {
                 "title": "Session",

@@ -1,9 +1,7 @@
-import { Box, Center, Flex, Spinner, Text } from '@chakra-ui/react';
+import { Box, Center, Flex, Spinner, Text, type SystemStyleObject } from '@chakra-ui/react';
+import { Link } from '@tanstack/react-router';
 import { LuClock, LuHouse, LuSearch } from 'react-icons/lu';
-import { IconButton } from '../../../ui/icon_button.tsx';
-import { Tooltip } from '../../../ui/tooltip.tsx';
-import { ColorModeIcon } from '../../../ui/color_mode/color_mode_icon.tsx';
-import { useColorMode } from '../../../ui/color_mode/use_color_mode.ts';
+import { ColorModeButton } from '../../../ui/color_mode/color_mode_button.tsx';
 import { LogoIcon } from '../../logo/logo_icon.tsx';
 import { useCommandContext } from '../../command/use_command_context.ts';
 import { UserButton } from '../top_bar/user_button.tsx';
@@ -11,6 +9,7 @@ import { useAmbientSearch } from '../../../pages/frame_detail/frame_url.ts';
 import { useRecentFrames } from '../../../pages/frame_detail/use_recent_frames.ts';
 import { FramesSection } from './frames_section.tsx';
 import { NavRow } from './nav_row.tsx';
+import { NavBarToggleButton } from './nav_bar_toggle_button.tsx';
 import { NavSectionLabel } from './nav_section_label.tsx';
 import { useCurrentRoutePath } from './use_current_route_path.ts';
 import { useFrameNavTree } from './use_frame_nav_tree.ts';
@@ -58,7 +57,6 @@ function NavBarContent() {
 
   return (
     <>
-      <NavRow icon={<LuHouse />} label="Home" target={{ to: '/', search: {} }} />
       <RecentsSection />
       <NavSectionLabel>Frames</NavSectionLabel>
       {loading ? (
@@ -117,36 +115,54 @@ function RailIconRow({ icon, label }: { icon: React.ReactNode; label?: React.Rea
 }
 
 /**
- * The Noemata logo, doubling as the rail's expand/collapse toggle. Clicking it
- * toggles either direction, so it is the rail's only affordance for both.
+ * Hovering or focusing anywhere on the logo link fills the round logo box and
+ * swaps the logo for a home glyph, so the link shows where it goes.
  */
-function RailLogo({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void }) {
-  const toggleLabel = isOpen ? 'Collapse navigation' : 'Expand navigation';
+const HOME_LINK_STYLES: SystemStyleObject = {
+  borderRadius: 'xs',
+  _focusVisible: {
+    outlineWidth: '2px',
+    outlineStyle: 'solid',
+    outlineColor: 'colorPalette.focusRing',
+    outlineOffset: '1px',
+  },
+  '& [data-glyph-box]': {
+    transition: 'background-color {durations.fast} {easings.ease-out}',
+  },
+  '&:hover [data-glyph-box], &:focus-visible [data-glyph-box]': { bg: 'bg.muted' },
+  '&:active [data-glyph-box]': { bg: 'bg.emphasized' },
+  '& [data-glyph=home]': { display: 'none' },
+  '&:hover [data-glyph=logo], &:focus-visible [data-glyph=logo]': { display: 'none' },
+  '&:hover [data-glyph=home], &:focus-visible [data-glyph=home]': { display: 'flex' },
+};
+
+/**
+ * The Noemata logo, plus the wordmark while the rail is expanded, as one link
+ * to the home page. The logo box matches an sm icon button, so it lines up with
+ * the other rail icons.
+ */
+function RailLogo({ isOpen }: { isOpen: boolean }) {
   return (
-    <RailIconRow
-      icon={
-        <Tooltip
-          content={toggleLabel}
-          showArrow
-          openDelay={200}
-          positioning={{ placement: 'right' }}
-        >
-          <IconButton
-            variant="ghost"
-            size="sm"
-            layerStyle="barButton"
-            aria-label={toggleLabel}
-            onClick={onToggle}
-            // The wrapper pins `& svg` to the sm glyph box (20px); the logo
-            // should fill the button instead, so size it to the full sm hit area.
-            css={{ '& svg': { boxSize: '6' } }}
-          >
-            <LogoIcon size="md" />
-          </IconButton>
-        </Tooltip>
-      }
-      label={
-        isOpen ? (
+    <Flex
+      asChild
+      alignItems="center"
+      gap="sm"
+      width="fit-content"
+      maxW="full"
+      css={HOME_LINK_STYLES}
+    >
+      <Link to="/" search={{}} aria-label="Home">
+        <Center width={ICON_COLUMN_WIDTH} flexShrink={0}>
+          <Center data-glyph-box="" boxSize="8" borderRadius="full">
+            <Center as="span" data-glyph="logo">
+              <LogoIcon size="sm" />
+            </Center>
+            <Center as="span" data-glyph="home" css={{ '& svg': { boxSize: '4' } }}>
+              <LuHouse />
+            </Center>
+          </Center>
+        </Center>
+        {isOpen ? (
           <Text
             as="span"
             fontSize="sm"
@@ -154,24 +170,13 @@ function RailLogo({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void 
             color="fg"
             textTransform="uppercase"
             letterSpacing="5px"
+            paddingEnd="sm"
           >
             Noemata
           </Text>
-        ) : undefined
-      }
-    />
-  );
-}
-
-/** The color-mode toggle icon, undecorated — placement varies by rail state. */
-function ColorModeToggle() {
-  const { toggleColorMode } = useColorMode();
-  return (
-    <Tooltip content="Toggle color mode" openDelay={200} showArrow>
-      <IconButton onClick={toggleColorMode} aria-label="Toggle color mode" layerStyle="barButton">
-        <ColorModeIcon />
-      </IconButton>
-    </Tooltip>
+        ) : null}
+      </Link>
+    </Flex>
   );
 }
 
@@ -184,8 +189,8 @@ function ColorModeToggle() {
 function RailAccountSection({ isOpen }: { isOpen: boolean }) {
   if (!isOpen) {
     return (
-      <Flex direction="column" gap="xs">
-        <RailIconRow icon={<ColorModeToggle />} />
+      <Flex direction="column" gap="sm">
+        <RailIconRow icon={<ColorModeButton />} />
         <RailIconRow icon={<UserButton />} />
       </Flex>
     );
@@ -197,7 +202,7 @@ function RailAccountSection({ isOpen }: { isOpen: boolean }) {
         <UserButton showLabel iconSlotWidth={ICON_COLUMN_WIDTH} labelGap="-2xs" />
       </Box>
       <Box paddingEnd="sm">
-        <ColorModeToggle />
+        <ColorModeButton />
       </Box>
     </Flex>
   );
@@ -205,18 +210,19 @@ function RailAccountSection({ isOpen }: { isOpen: boolean }) {
 
 /**
  * The app's navigation rail: a full-height column to the left of the top bar
- * and content alike. Collapsed, it is a 56px strip holding just the logo
- * (expand toggle) at top and the color-mode toggle plus user avatar stacked at
- * the bottom. Expanded, the column widens to also show the "Noemata" wordmark
- * beside the logo, the frame tree — home, recents, and the workspace's frame
- * hierarchy — in the middle, and the username beside the avatar with the
- * color-mode toggle moved onto that same row. The logo and avatar's own
- * position never changes between states; only the labels, frame tree, and the
- * color-mode toggle's row move or appear.
+ * and content alike. Collapsed, it is a 56px strip holding the logo (a link to
+ * the home page) with the expand button below it at the top, and the
+ * color-mode toggle plus user avatar stacked at the bottom. Expanded, the
+ * column widens to also show the "Noemata" wordmark beside the logo with the
+ * collapse button at the end of that row, the frame tree (recents and the
+ * workspace's frame hierarchy) in the middle, and the username beside the
+ * avatar with the color-mode toggle moved onto that same row. The logo and
+ * avatar keep their position in both states; only the labels, the frame tree,
+ * the toggle button, and the color-mode toggle's row move or appear.
  */
 export function NavBar() {
-  const { isOpen, open, close } = useNavBarOpen();
-  const toggle = isOpen ? close : open;
+  const navBar = useNavBarOpen();
+  const { isOpen } = navBar;
 
   return (
     <Flex
@@ -233,9 +239,21 @@ export function NavBar() {
       // as one line around the content.
       borderColor="border.emphasized"
     >
-      <Box paddingY="sm">
-        <RailLogo isOpen={isOpen} onToggle={toggle} />
-      </Box>
+      {isOpen ? (
+        <Flex alignItems="center" paddingY="sm">
+          <Box flex="1" minW="0">
+            <RailLogo isOpen />
+          </Box>
+          <Box paddingEnd="sm">
+            <NavBarToggleButton navBar={navBar} />
+          </Box>
+        </Flex>
+      ) : (
+        <Flex direction="column" gap="sm" paddingY="sm">
+          <RailLogo isOpen={false} />
+          <RailIconRow icon={<NavBarToggleButton navBar={navBar} />} />
+        </Flex>
+      )}
 
       {isOpen ? (
         // Reserve the scrollbar's track even when it isn't needed, so rows

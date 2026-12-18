@@ -1,93 +1,12 @@
 {
   "title": "{{ProcessName}} · {{ProcessPid}}",
-  "page": {
-    "@block/page": {
-      "title": {
-        "@expr/handlebars": "{{ProcessName}} · PID {{ProcessPid}}"
-      },
-      "@block/context": {
-        "extend": {
-          "pid_facts": {
-            "@expr/query": {
-              "from": "host_processes",
-              "select": [
-                {
-                  "as": {
-                    "Owner": "anyIf(ProcessOwner, ProcessOwner != '')",
-                    "Parent": "anyIf(ProcessParentPid, ProcessParentPid != '')",
-                    "Path": "anyIf(ProcessPath, ProcessPath != '')",
-                    "Cmd": "anyIf(ProcessCommand, ProcessCommand != '')"
-                  }
-                }
-              ],
-              "where": "MetricName = 'process.cpu.time'"
-            }
-          },
-          "pid_now": {
-            "@expr/paired_query": {
-              "from": "host_processes",
-              "select": [
-                "ProcCpuCores",
-                "ProcRssBytes",
-                {
-                  "Threads": "toUInt32(ProcThreads)"
-                },
-                {
-                  "Fds": "toUInt32(ProcOpenFds)"
-                },
-                {
-                  "Seen": "toDateTime64(maxOrNull(TimeUnix), 3)"
-                }
-              ],
-              "resolution": {
-                "low": {
-                  "min_interval": {
-                    "value": 1,
-                    "unit": "minutes"
-                  }
-                }
-              },
-              "where": "MetricName IN ('process.cpu.time', 'process.memory.usage', 'process.threads', 'process.open_file_descriptors')"
-            }
-          }
-        },
+  "routes": {
+    "default": "overview",
+    "children": {
+      "overview": {
+        "title": "Overview",
         "@block/column": {
           "items": [
-            {
-              "@block/row": {
-                "justify_content": "end",
-                "items": [
-                  {
-                    "@block/timerange": {}
-                  }
-                ]
-              }
-            },
-            {
-              "@block/kv": {
-                "from": "pid_facts",
-                "empty": "This PID was not sampled in the window.",
-                "columns": [
-                  {
-                    "value": "Cmd",
-                    "title": "Command"
-                  },
-                  {
-                    "value": "Path",
-                    "title": "Executable"
-                  },
-                  {
-                    "value": "Owner",
-                    "title": "Owner"
-                  },
-                  {
-                    "value": "Parent",
-                    "title": "Parent PID"
-                  }
-                ],
-                "chrome": false
-              }
-            },
             {
               "@block/grid": {
                 "cols": 5,
@@ -244,13 +163,120 @@
                             },
                             "empty": "No thread or file descriptor samples for this PID in the window.",
                             "title": "Threads and open files",
-                            "description": "Counts at each scrape. A steady climb in either usually means a leak."
+                            "description": "Thread and open file descriptor counts at each scrape."
                           }
                         }
                       }
                     ]
                   }
                 }
+              }
+            }
+          ]
+        }
+      },
+      "profile": {
+        "title": "Profile",
+        "@block/use": {
+          "ref": "@frames/@opentelemetry/tabs/profile.templates.json#/block/body",
+          "params": {
+            "frame_link": "none"
+          }
+        }
+      }
+    }
+  },
+  "page": {
+    "@block/page": {
+      "title": {
+        "@expr/handlebars": "{{ProcessName}} · PID {{ProcessPid}}"
+      },
+      "@block/context": {
+        "extend": {
+          "pid_facts": {
+            "@expr/query": {
+              "from": "host_processes",
+              "select": [
+                {
+                  "as": {
+                    "Owner": "anyIf(ProcessOwner, ProcessOwner != '')",
+                    "Parent": "anyIf(ProcessParentPid, ProcessParentPid != '')",
+                    "Path": "anyIf(ProcessPath, ProcessPath != '')",
+                    "Cmd": "anyIf(ProcessCommand, ProcessCommand != '')"
+                  }
+                }
+              ],
+              "where": "MetricName = 'process.cpu.time'"
+            }
+          },
+          "pid_now": {
+            "@expr/paired_query": {
+              "from": "host_processes",
+              "select": [
+                "ProcCpuCores",
+                "ProcRssBytes",
+                {
+                  "Threads": "toUInt32(ProcThreads)"
+                },
+                {
+                  "Fds": "toUInt32(ProcOpenFds)"
+                },
+                {
+                  "Seen": "toDateTime64(maxOrNull(TimeUnix), 3)"
+                }
+              ],
+              "resolution": {
+                "low": {
+                  "min_interval": {
+                    "value": 1,
+                    "unit": "minutes"
+                  }
+                }
+              },
+              "where": "MetricName IN ('process.cpu.time', 'process.memory.usage', 'process.threads', 'process.open_file_descriptors')"
+            }
+          }
+        },
+        "@block/column": {
+          "items": [
+            {
+              "@block/row": {
+                "justify_content": "end",
+                "items": [
+                  {
+                    "@block/timerange": {}
+                  }
+                ]
+              }
+            },
+            {
+              "@block/kv": {
+                "from": "pid_facts",
+                "empty": "This PID was not sampled in the window.",
+                "columns": [
+                  {
+                    "value": "Cmd",
+                    "title": "Command"
+                  },
+                  {
+                    "value": "Path",
+                    "title": "Executable"
+                  },
+                  {
+                    "value": "Owner",
+                    "title": "Owner"
+                  },
+                  {
+                    "value": "Parent",
+                    "title": "Parent PID"
+                  }
+                ],
+                "chrome": false
+              }
+            },
+            {
+              "@block/tabs": {
+                "children": ["overview", "profile"]
               }
             }
           ]

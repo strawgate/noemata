@@ -389,6 +389,7 @@ describe.each<IntegrationContext['platform']>(['darwin', 'linux', 'win32'])(
           // Unconditional metric-dimension + trace-propagation flags.
           OTEL_METRICS_INCLUDE_VERSION: '1',
           OTEL_METRICS_INCLUDE_ENTRYPOINT: '1',
+          OTEL_METRICS_INCLUDE_REPOSITORY: '1',
           CLAUDE_CODE_PROPAGATE_TRACEPARENT: '1',
         });
         // Commands Claude Code runs inherit the settings env.

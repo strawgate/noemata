@@ -1,0 +1,13 @@
+# The profiler runs on the ClickHouse node too.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: otel-profiler
+spec:
+  template:
+    spec:
+      tolerations:
+        - key: noemata.io/workload
+          operator: Equal
+          value: clickhouse
+          effect: NoSchedule

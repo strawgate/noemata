@@ -180,7 +180,7 @@
             "ToolsCount": "toInt64OrNull(SpanAttributes['tools_count'])",
             "RequestClass": {
               "value": {
-                "expression": "multiIf(QuerySource IN ('main', 'sdk'), 'main', QuerySource LIKE 'agent:%' OR QuerySource = 'subagent' OR AgentId != '', 'agent', QuerySource != '', 'auxiliary', '')",
+                "expression": "multiIf(QuerySource IN ('main', 'sdk') OR startsWith(QuerySource, 'repl_main_thread'), 'main', QuerySource LIKE 'agent:%' OR QuerySource = 'subagent' OR AgentId != '', 'agent', QuerySource != '', 'auxiliary', '')",
                 "title": "Request class"
               }
             },

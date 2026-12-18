@@ -1,3 +1,5 @@
+import { Type, type DataType } from '@uwdata/flechette';
+
 /**
  * How a colour channel's values scale: `numeric` ramps over them (a continuous
  * or binned scale), `categorical` gives each distinct value its own colour.
@@ -23,4 +25,16 @@ export function inferColorChannelKind(values: Iterable<unknown>): ColorChannelKi
     return 'categorical';
   }
   return sawNumber ? 'numeric' : 'categorical';
+}
+
+/**
+ * A channel's kind from its column's Arrow type, read without the cells:
+ * numeric for integers, floats, and decimals (also dictionary-encoded), and
+ * categorical for every other type.
+ */
+export function colorChannelKindOfType(type: DataType): ColorChannelKind {
+  const cells = type.typeId === Type.Dictionary ? type.dictionary : type;
+  return cells.typeId === Type.Int || cells.typeId === Type.Float || cells.typeId === Type.Decimal
+    ? 'numeric'
+    : 'categorical';
 }

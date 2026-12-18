@@ -279,8 +279,8 @@ Instances and runs:
   `TEST_NODE_HOST`. Disposing a hosted node drops the values it keeps, and a read that would
   build one of them again throws `NodeHostDisposedError`. A value that needs no build stays
   readable, such as the frame ID and the import closure of a view node.
-- An engine holds one `ViewCompiler` (`db/view_compiler.ts`) for its driver, its discovered
-  resources and its fusion option. Every compile method takes the view instance first. The
+- An engine holds one `ViewCompiler` (`db/view_compiler.ts`) for its driver and discovered
+  resources. Every compile method takes the view instance first. The
   level contexts with their windows, the routing, the filters, the candidate resources and the
   clock are inputs of a compile (`ViewCompileOptions`). The compiler keeps on the instance what
   every compile of the instance binds (`ViewInstanceNode.engineFacts(driver, create)`):
@@ -292,7 +292,7 @@ Instances and runs:
   statement for the evaluation of a threshold or extract detection, and one for each alert
   transition statement, alert projection and emit projection. A run
   plans the instance statement with `InstanceStatement.plan`. An occurrence executes the
-  prepared plan when the driver, the view instance, the discovered resources, the fusion option,
+  prepared plan when the driver, the view instance, the discovered resources,
   the filters, the level shapes and the rollup routes are the same
   (`ViewCompiler.rereads`). The view instance is compared by identity. The store's interning
   table drops the fragments of a prepared form on a release whose mark does not reach it: after

@@ -1,0 +1,175 @@
+{
+  "resources": {
+    "otel_profiles": {
+      "enabled": {
+        "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/enabled"
+      },
+      "table": {
+        "managed": true,
+        "columns": {
+          "Timestamp": {
+            "type": "DateTime64(9)",
+            "codec": "Delta(8), ZSTD(3)"
+          },
+          "ProfileId": {
+            "type": "String",
+            "codec": "ZSTD(3)"
+          },
+          "SampleType": {
+            "type": "LowCardinality(String)",
+            "codec": "ZSTD(3)"
+          },
+          "SampleUnit": {
+            "type": "LowCardinality(String)",
+            "codec": "ZSTD(3)"
+          },
+          "ServiceName": {
+            "type": "LowCardinality(String)",
+            "codec": "ZSTD(3)"
+          },
+          "ResourceAttributes": {
+            "type": "Map(LowCardinality(String), String)",
+            "codec": "ZSTD(3)"
+          },
+          "ScopeName": {
+            "type": "String",
+            "codec": "ZSTD(3)"
+          },
+          "ScopeVersion": {
+            "type": "String",
+            "codec": "ZSTD(3)"
+          },
+          "ProfileAttributes": {
+            "type": "Map(LowCardinality(String), String)",
+            "codec": "ZSTD(3)"
+          },
+          "SampleAttributes": {
+            "type": "Map(LowCardinality(String), String)",
+            "codec": "ZSTD(3)"
+          },
+          "StackHash": {
+            "type": "UInt64",
+            "codec": "ZSTD(3)"
+          },
+          "Addresses": {
+            "type": "Array(UInt64)",
+            "codec": "ZSTD(3)"
+          },
+          "FunctionNames": {
+            "type": "Array(LowCardinality(String))",
+            "codec": "ZSTD(3)"
+          },
+          "FileNames": {
+            "type": "Array(LowCardinality(String))",
+            "codec": "ZSTD(3)"
+          },
+          "LineNumbers": {
+            "type": "Array(Int32)",
+            "codec": "ZSTD(3)"
+          },
+          "MappingFileNames": {
+            "type": "Array(LowCardinality(String))",
+            "codec": "ZSTD(3)"
+          },
+          "Values": {
+            "type": "Array(Int64)",
+            "codec": "ZSTD(3)"
+          },
+          "TimestampsUnixNano": {
+            "type": "Array(UInt64)",
+            "codec": "ZSTD(3)"
+          },
+          "DurationNano": {
+            "type": "UInt64",
+            "codec": "ZSTD(3)"
+          },
+          "Period": {
+            "type": "Int64",
+            "codec": "ZSTD(3)"
+          },
+          "PeriodType": {
+            "type": "LowCardinality(String)",
+            "codec": "ZSTD(3)"
+          },
+          "PeriodUnit": {
+            "type": "LowCardinality(String)",
+            "codec": "ZSTD(3)"
+          },
+          "TraceId": {
+            "type": "String",
+            "codec": "ZSTD(3)"
+          },
+          "SpanId": {
+            "type": "String",
+            "codec": "ZSTD(3)"
+          }
+        },
+        "engine": {
+          "merge_tree": {}
+        },
+        "partition_by": "toDate(Timestamp)",
+        "order_by": ["ServiceName", "SampleType", "toDateTime(Timestamp)"],
+        "retention": {
+          "@expr/use": {
+            "ref": "@frames/@opentelemetry/collector_tables.templates.json#/expr/retention",
+            "params": {
+              "column": "Timestamp"
+            }
+          }
+        },
+        "indexes": {
+          "idx_profile_id": {
+            "expression": "ProfileId",
+            "type": "text(tokenizer = 'array')"
+          },
+          "idx_trace_id": {
+            "expression": "TraceId",
+            "type": "text(tokenizer = 'array')"
+          },
+          "idx_res_attr_key": {
+            "expression": "mapKeys(ResourceAttributes)",
+            "type": "text(tokenizer = 'array')"
+          },
+          "idx_res_attr_value": {
+            "expression": "mapValues(ResourceAttributes)",
+            "type": "text(tokenizer = 'array')"
+          },
+          "idx_sample_attr_key": {
+            "expression": "mapKeys(SampleAttributes)",
+            "type": "text(tokenizer = 'array')"
+          },
+          "idx_sample_attr_value": {
+            "expression": "mapValues(SampleAttributes)",
+            "type": "text(tokenizer = 'array')"
+          },
+          "idx_function_names": {
+            "expression": "FunctionNames",
+            "type": "text(tokenizer = 'splitByNonAlpha')"
+          }
+        },
+        "settings": {
+          "index_granularity": 8192,
+          "ttl_only_drop_parts": 1
+        }
+      }
+    },
+    "otel_profiles_empty": {
+      "enabled": {
+        "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/profiles_table_missing"
+      },
+      "inline_view": {
+        "name": "otel_profiles",
+        "query": {
+          "from": {
+            "table_function": {
+              "name": "null",
+              "arguments": [
+                "'Timestamp DateTime64(9), ProfileId String, SampleType LowCardinality(String), SampleUnit LowCardinality(String), ServiceName LowCardinality(String), ResourceAttributes Map(LowCardinality(String), String), ScopeName String, ScopeVersion String, ProfileAttributes Map(LowCardinality(String), String), SampleAttributes Map(LowCardinality(String), String), StackHash UInt64, Addresses Array(UInt64), FunctionNames Array(LowCardinality(String)), FileNames Array(LowCardinality(String)), LineNumbers Array(Int32), MappingFileNames Array(LowCardinality(String)), Values Array(Int64), TimestampsUnixNano Array(UInt64), DurationNano UInt64, Period Int64, PeriodType LowCardinality(String), PeriodUnit LowCardinality(String), TraceId String, SpanId String'"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

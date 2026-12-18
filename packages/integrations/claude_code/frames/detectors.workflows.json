@@ -1,182 +1,5 @@
 {
   "workflows": {
-    "mcp_server_gone": {
-      "title": "MCP server gone",
-      "version": 2,
-      "description": "An installation connected to an MCP server in at least ten sessions. No connection has arrived for seven days; the rule checks hourly and forgets the server after 30 days absent.",
-      "guide": "Reads `mcp_connections` every hour and keeps a presence record per installation and MCP server in workflow state: the last successful connection time and up to ten distinct session IDs. The first run builds the state from 30 days of connection history. A server counts as gone once at least ten sessions have connected to it and seven days have passed since its last connection. Each absence episode records one `noemata.extract` event with `mcp_server.event` set to `disappeared` and the last connection time in `mcp_server.last_seen`. A new connection ends the episode. A server without a connection for 30 days drops out of the state.\n\n**Next steps.** Open the server's page under MCP servers to see its last connection attempts. Check whether the user removed the server from the Claude Code configuration on purpose. A renamed server appears as a new server under its new name.",
-      "enabled": true,
-      "schedule": {
-        "every": "1h",
-        "delay": "1m"
-      },
-      "execute": {
-        "steps": [
-          {
-            "@expr/query": {
-              "sql": "SELECT InstallationId, McpServerName AS Server, toJSONString(groupUniqArray(10)(SessionId)) AS SessionIds, toFloat64(toUnixTimestamp64Milli(max(Timestamp))) AS LastSeenAt FROM mcp_connections WHERE InstallationId != '' AND McpServerName != '' AND SessionId != '' AND McpConnectionStatus = 'connected' GROUP BY InstallationId, Server"
-            }
-          },
-          {
-            "@expr/query": {
-              "as": "c",
-              "full_join": {
-                "from": {
-                  "@expr/workflow_state": {
-                    "key": "mcp_presence",
-                    "defaults": {
-                      "@expr/query": {
-                        "sql": "SELECT InstallationId, McpServerName AS Server, toJSONString(groupUniqArray(10)(SessionId)) AS SessionIds, toFloat64(toUnixTimestamp64Milli(max(Timestamp))) AS LastSeenAt, toUInt8(0) AS Gone FROM mcp_connections WHERE InstallationId != '' AND McpServerName != '' AND SessionId != '' AND McpConnectionStatus = 'connected' GROUP BY InstallationId, Server",
-                        "timerange": {
-                          "transform": {
-                            "window": {
-                              "value": 30,
-                              "unit": "days"
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                },
-                "as": "p",
-                "on": "c.InstallationId = p.InstallationId AND c.Server = p.Server"
-              },
-              "select": {
-                "as": {
-                  "InstallationId": "coalesce(c.InstallationId, p.InstallationId)",
-                  "Server": "coalesce(c.Server, p.Server)",
-                  "SessionIds": "toJSONString(arraySlice(arrayDistinct(arrayConcat(JSONExtract(coalesce(p.SessionIds, '[]'), 'Array(String)'), JSONExtract(coalesce(c.SessionIds, '[]'), 'Array(String)'))), 1, 10))",
-                  "LastSeenAt": "greatest(c.LastSeenAt, p.LastSeenAt)",
-                  "WasGone": "coalesce(p.Gone, 0)"
-                }
-              },
-              "settings": {
-                "clickhouse": {
-                  "join_use_nulls": 1
-                }
-              }
-            }
-          },
-          {
-            "@expr/query": {
-              "select": [
-                "*",
-                {
-                  "as": {
-                    "Gone": "toUInt8(length(JSONExtract(coalesce(SessionIds, '[]'), 'Array(String)')) >= 10 AND _time_end - LastSeenAt >= 604800000)"
-                  }
-                }
-              ],
-              "where": "LastSeenAt > _time_end - 2592000000"
-            }
-          },
-          {
-            "@expr/set_workflow_state": "mcp_presence"
-          },
-          {
-            "@expr/filter": {
-              "where": "Gone == 1 && WasGone == 0"
-            }
-          },
-          {
-            "@expr/emit": {
-              "log": {
-                "event_name": "noemata.extract",
-                "severity": "info",
-                "body": {
-                  "handlebars": "MCP server {{Server}} has had no connection for seven days after at least ten sessions on installation {{InstallationId}}."
-                },
-                "attributes": {
-                  "mcp_server.event": {
-                    "literal": "disappeared"
-                  },
-                  "mcp_server.property": {
-                    "literal": "InstallationId/Server"
-                  },
-                  "mcp_server.instance": {
-                    "sql": "concat(InstallationId, '/', Server)"
-                  },
-                  "mcp_server.installation_id": {
-                    "sql": "InstallationId"
-                  },
-                  "mcp_server.name": {
-                    "sql": "Server"
-                  },
-                  "mcp_server.last_seen": {
-                    "sql": "concat(substring(formatDateTime(fromUnixTimestamp64Milli(toInt64(LastSeenAt), 'UTC'), '%Y-%m-%dT%H:%i:%S.%f', 'UTC'), 1, 23), 'Z')"
-                  },
-                  "subject.type": {
-                    "literal": "mcp_server"
-                  },
-                  "subject.user.id": {
-                    "sql": "InstallationId"
-                  }
-                }
-              }
-            }
-          }
-        ]
-      }
-    },
-    "tool_schema_bloat": {
-      "title": "Tool schema bloat",
-      "version": 3,
-      "description": "A session's tool schemas total more than 50 KiB for one installation during the last day.",
-      "guide": {
-        "text": "Reads `tool_definitions` once a day. For each installation and session, the rule adds up the size of the distinct tool definitions offered to the model, using the largest observed definition for each tool name. A session above 50 KiB (51,200 bytes) records an info-level recommendation, with at most 20 tracked sessions. Tool definitions are part of every model request, so a large total takes context space on every call.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"InstallationId_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"InstallationId\"}}},\"InstallationId\":{\"@expr/get\":\"InstallationId_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code/sessions/{SessionId}\",\"params\":{\"SessionId\":{\"@expr/get\":\"SessionId\"}},\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/session_tool_definitions\"}}}}}}}\n```\n\nOpen the [session page](frame:@claude_code/sessions/{SessionId}).\n\n**Next steps.** The table shows which tools and MCP servers fill the session's roster. Disable MCP servers the session doesn't need, or remove unused tools from them.\n\n**Limits.** `tool_definitions` exists only with detailed tracing enabled. An MCP tool definition takes its `mcp__<server>__<tool>` name from the definition itself, so each MCP tool counts separately.",
-        "extend": {
-          "SessionId_row": {
-            "@expr/use_lazy": {
-              "ref": "@frames/@core/detections.templates.json#/expr/detection_group",
-              "params": {
-                "name": "SessionId"
-              }
-            }
-          },
-          "SessionId": {
-            "@expr/get": "SessionId_row.Value"
-          }
-        }
-      },
-      "enabled": true,
-      "schedule": {
-        "every": "1d",
-        "delay": "1m"
-      },
-      "execute": {
-        "threshold": {
-          "from": {
-            "@expr/query": {
-              "sql": "SELECT InstallationId, SessionId, sum(SchemaBytes) AS RosterBytes FROM (SELECT InstallationId, SessionId, ToolName AS Tool, ToolSchemaMaxBytes AS SchemaBytes FROM tool_definitions WHERE InstallationId != '' AND SessionId != '' AND ToolName != '' GROUP BY InstallationId, SessionId, Tool) GROUP BY InstallationId, SessionId"
-            }
-          },
-          "group_by": ["InstallationId", "SessionId"],
-          "value": "any(RosterBytes)",
-          "alert": {
-            "levels": {
-              "info": {
-                "above": 51200
-              }
-            },
-            "limit": 20
-          },
-          "recommend": {
-            "title": {
-              "literal": "Trim tool schemas"
-            },
-            "body": {
-              "literal": "Trim tool schemas or disable unused MCP servers."
-            }
-          },
-          "resource_attributes": {
-            "session.id": {
-              "sql": "SessionId"
-            }
-          }
-        }
-      }
-    },
     "mcp_server_unused": {
       "title": "Unused MCP server",
       "version": 4,
@@ -281,56 +104,11 @@
         }
       }
     },
-    "version_include_flags_off": {
-      "title": "Version flags off",
-      "version": 2,
-      "description": "An installation has versioned events and metric rows without versions over seven days. Checked weekly.",
-      "guide": "Runs every seven days over the previous seven days. For each installation whose events carry an `app.version`, the rule checks the installation's rows in `metrics_sum`. An info-level recommendation records when the installation sent metric rows and none of them carry `app.version`. At most 20 instances are tracked.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"InstallationId_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"InstallationId\"}}},\"InstallationId\":{\"@expr/get\":\"InstallationId_row.Value\"},\"UserEmail_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"UserEmail\"}}},\"UserEmail\":{\"@expr/get\":\"UserEmail_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/installation_versions\"}}}}}}}\n```\n\n**Next steps.** The table shows the installation's metric rows without a version. Claude Code adds `app.version` to metrics only when `OTEL_METRICS_INCLUDE_VERSION` is set. The integration sets this variable for the processes it configures, so an installation that fires runs without that configuration or overrides the variable. Set the variable in the installation's environment or in the `env` block of its `~/.claude/settings.json`. Without it, metric panels can't split cost and tokens by Claude Code version.",
-      "enabled": true,
-      "schedule": {
-        "every": "7d",
-        "window": "7d",
-        "delay": "1m"
-      },
-      "execute": {
-        "threshold": {
-          "from": {
-            "@expr/query": {
-              "sql": "SELECT events.InstallationId, events.UserEmail, coalesce(metrics.MetricRows, 0) AS MetricRows, coalesce(metrics.VersionedRows, 0) AS VersionedRows FROM (SELECT InstallationId, UserEmail FROM events WHERE AppVersion != '' AND InstallationId != '' GROUP BY InstallationId, UserEmail) AS events LEFT JOIN (SELECT InstallationId AS MetricInstallation, count() AS MetricRows, countIf(AppVersion != '') AS VersionedRows FROM metrics_sum WHERE InstallationId != '' GROUP BY MetricInstallation) AS metrics ON events.InstallationId = metrics.MetricInstallation"
-            }
-          },
-          "group_by": ["InstallationId", "UserEmail"],
-          "value": "toFloat64(any(VersionedRows) = 0)",
-          "require": "any(MetricRows) > 0",
-          "alert": {
-            "levels": {
-              "info": {
-                "above": 0
-              }
-            },
-            "limit": 20
-          },
-          "recommend": {
-            "title": {
-              "literal": "Include the version in Claude Code metrics"
-            },
-            "body": {
-              "literal": "Set OTEL_METRICS_INCLUDE_VERSION=true for this installation."
-            }
-          },
-          "resource_attributes": {
-            "user.id": {
-              "sql": "InstallationId"
-            }
-          }
-        }
-      }
-    },
     "hook_failures": {
-      "title": "Hook failures",
-      "description": "Non-blocking hook errors per hook name over five minutes, any, sustained for three consecutive runs.",
+      "title": "Hook errors",
+      "description": "Any blocking or non-blocking hook errors per hook name over five minutes for three consecutive runs.",
       "guide": {
-        "text": "Sums `NumNonBlockingError` from `hook_executions` per hook name over each five-minute window. A non-blocking error means that a hook command failed without stopping the action it ran for, and Claude Code continued.\n\n**Levels.** A warning starts after three consecutive runs with at least one error. It ends after the first run without errors.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/hooks/{HookName}\",\"params\":{\"HookName\":{\"@expr/get\":\"HookName\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/hooks/hook.templates.json#/block/hook_runs_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/hooks/hook.templates.json#/block/hook_runs_table\"},{\"@block/use_lazy\":\"@frames/@claude_code/hooks/hook.templates.json#/block/hook_registrations_table\"}]}}}}}}}\n```\n\nOpen the [hook page](frame:@claude_code/hooks/{HookName}).\n\n**Next steps.** Runs over time shows when the errors happened. The registrations table shows the hook's source and matcher. Run the hook command by hand with a sample of the JSON input it receives on stdin to reproduce the failure.",
+        "text": "Adds the non-blocking and blocking errors from `hook_executions` per hook name over each five-minute window. After a non-blocking error, Claude Code continues. A blocking error stops the action that the hook ran for, such as a tool call, and Claude Code passes the hook's output to the model.\n\n**Levels.** A warning starts after three consecutive runs with at least one error. It ends after the first run without errors.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/hooks/{HookName}\",\"params\":{\"HookName\":{\"@expr/get\":\"HookName\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/hooks/hook.templates.json#/block/hook_runs_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/hooks/hook.templates.json#/block/hook_runs_table\"},{\"@block/use_lazy\":\"@frames/@claude_code/hooks/hook.templates.json#/block/hook_registrations_table\"}]}}}}}}}\n```\n\nOpen the [hook page](frame:@claude_code/hooks/{HookName}).\n\n**Next steps.** Runs over time shows when the errors happened. The registrations table shows the hook's source and matcher. Run the hook command by hand with a sample of the JSON input it receives on stdin to reproduce the failure. A guard hook that rejects an action on purpose also counts as a blocking error, so check whether the block was intended.",
         "extend": {
           "HookName": {
             "@expr/get": "instance_key"
@@ -347,7 +125,7 @@
           "from": "hook_executions",
           "group_by": "HookName",
           "where": "HookName != ''",
-          "value": "HookErrorCount",
+          "value": "toFloat64(HookErrorCount + BlockedHookCount)",
           "alert": {
             "levels": {
               "warning": {
@@ -362,12 +140,14 @@
             }
           }
         }
-      }
+      },
+      "version": 2
     },
     "llm_failure_rate": {
-      "title": "LLM failures",
-      "description": "The share of failed LLM requests per model over five minutes, over 20% with at least ten requests.",
-      "guide": "Computes `LlmFailureRate` on `llm_request_spans` per requested model (`gen_ai.request.model`) over each five-minute window. A request counts as failed when its span has `success` set to `false` or an `Error` status. A model is evaluated only when it served at least ten requests in the window.\n\n**Levels.** A warning starts above 20% and ends at or below 20%. There is no persistence gate.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"GenAiRequestModel_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"GenAiRequestModel\"}}},\"GenAiRequestModel\":{\"@expr/get\":\"GenAiRequestModel_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/model_failure_rate\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/reliability.templates.json#/block/api_errors\"}}}}}}}\n```\n\n**Next steps.** The chart shows the model's failure rate. The API errors table shows the status codes and messages. A 429 status means a rate limit, which the Rate limited rule also tracks. 5xx and 529 statuses come from the API, so check Anthropic's status page before changing anything locally.\n\n**Limits.** `llm_request_spans` requires the traces exporter, so installations without spans don't count.",
+      "title": "API errors",
+      "version": 2,
+      "description": "The share of model requests ending in an API error other than a rate limit, per model over five minutes; above 20% with at least three errors for two runs.",
+      "guide": "Compares `api_errors` with successful `llm_requests` per model over each five-minute window. Rate limits (status 429) don't count, because the Rate limited rule tracks them.\n\n**Levels.** A warning starts after two consecutive runs with more than 20% failed requests and at least three errors. It ends at or below 20%.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/api_errors_series\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/reliability.templates.json#/block/api_errors\"}}}}}}}\n```\n\n**Next steps.** The chart shows the errors by status code, and the table shows the messages. 5xx and 529 statuses come from the API, so check Anthropic's status page before changing anything locally. A 400 status often means that a request exceeded the model's context window.",
       "enabled": true,
       "schedule": {
         "every": "5m",
@@ -375,18 +155,22 @@
       },
       "execute": {
         "threshold": {
-          "from": "llm_request_spans",
-          "group_by": "GenAiRequestModel",
-          "where": "GenAiRequestModel != ''",
-          "value": "LlmFailureRate",
+          "from": {
+            "@expr/query": {
+              "sql": "SELECT RequestModel, toFloat64(sum(Failed)) AS Failures, toFloat64(count()) AS Requests FROM (SELECT Model AS RequestModel, 1 AS Failed FROM api_errors WHERE ErrorKind = 'api_error' AND ApiStatusCode != '429' UNION ALL SELECT Model AS RequestModel, 0 AS Failed FROM llm_requests) WHERE RequestModel != '' GROUP BY RequestModel"
+            }
+          },
+          "group_by": "RequestModel",
+          "value": "any(Failures) / any(Requests)",
+          "require": "any(Failures) >= 3",
           "alert": {
             "levels": {
               "warning": {
                 "above": 0.2
               }
-            }
+            },
+            "for": 2
           },
-          "require": "LlmRequestCount >= 10",
           "attributes": {
             "subject.type": {
               "literal": "agent"
@@ -399,7 +183,7 @@
       "title": "Runaway loop",
       "description": "Calls of one tool with identical input within a session over 15 minutes, ten or more.",
       "guide": {
-        "text": "Groups `tool_executions` in each 15-minute window by session, tool name, and a hash of the tool input. Each instance is one session calling one tool with identical input. A critical alert records at ten or more such calls in the window, with at most 20 tracked instances. The alert resolves on a later window with fewer than ten calls.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"ToolName_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"ToolName\"}}},\"ToolName\":{\"@expr/get\":\"ToolName_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code/sessions/{SessionId}\",\"params\":{\"SessionId\":{\"@expr/get\":\"SessionId\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/session_tool_calls\"},{\"@block/use_lazy\":\"@frames/@claude_code/sessions/session.templates.json#/block/usage_trajectory\"}]}}}}}}}}\n```\n\n**Next steps.** The table shows the repeated calls with their input and result; read the Conversation on the [session page](frame:@claude_code/sessions/{SessionId}) around them to see why the agent repeats the call. Common causes are a command that keeps failing and a result the agent does not accept. Interrupt the session with Esc and give the agent a different instruction. A session that polls the same status command can also match.\n\n**Limits.** `ToolInput` requires `OTEL_LOG_TOOL_DETAILS`. Without it, no calls qualify.",
+        "text": "Groups `tool_executions` in each 15-minute window by session, tool name, and a hash of the tool input. Each instance is one session calling one tool with identical input. A critical alert records at ten or more such calls in the window, with at most 20 tracked instances. The alert resolves on a later window with fewer than ten calls.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"ToolName_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"ToolName\"}}},\"ToolName\":{\"@expr/get\":\"ToolName_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code/sessions/{SessionId}\",\"params\":{\"SessionId\":{\"@expr/get\":\"SessionId\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/session_tool_calls\"},{\"@block/use_lazy\":\"@frames/@claude_code/sessions/session.templates.json#/block/cost_detail\"}]}}}}}}}}\n```\n\n**Next steps.** The table shows the repeated calls with their input and result; read the Conversation on the [session page](frame:@claude_code/sessions/{SessionId}) around them to see why the agent repeats the call. Common causes are a command that keeps failing and a result the agent does not accept. Interrupt the session with Esc and give the agent a different instruction. A session that polls the same status command can also match.\n\n**Limits.** The tool input requires `OTEL_LOG_TOOL_DETAILS`. Without it, no calls qualify. With `redact_content`, the collector stores a hash of each input, which this rule compares.",
         "extend": {
           "SessionId_row": {
             "@expr/use_lazy": {
@@ -428,11 +212,11 @@
               "ToolName",
               {
                 "as": {
-                  "InputHash": "cityHash64(ToolInput)"
+                  "InputHash": "ToolInputHash"
                 }
               }
             ],
-            "where": "SessionId != '' AND ToolName != '' AND ToolInput != ''"
+            "where": "SessionId != '' AND ToolName != '' AND ToolInputHash != ''"
           },
           "group_by": ["SessionId", "ToolName", "InputHash"],
           "observed_route": "@claude_code/sessions/{SessionId}",
@@ -457,7 +241,7 @@
       "title": "Compaction storm",
       "description": "Compactions per session over the last hour, five or more.",
       "guide": {
-        "text": "Counts native `compaction` events per session in `compactions` over each hour. Claude Code compacts a conversation when its context fills up or when the user runs `/compact`; the `Trigger` column records which. A warning records at five or more compactions in the hour, with at most 20 tracked sessions.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/sessions/{SessionId}\",\"params\":{\"SessionId\":{\"@expr/get\":\"SessionId\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/session_compactions\"},{\"@block/use_lazy\":\"@frames/@claude_code/sessions/session.templates.json#/block/usage_trajectory\"}]}}}}}}}\n```\n\nOpen the [session page](frame:@claude_code/sessions/{SessionId}).\n\n**Next steps.** The Compactions table shows each compaction's trigger and context size, and Context per turn how fast the context refills. Frequent compaction means that each turn adds a lot of context, for example through large tool results or file reads. Start a new session with `/clear` for an unrelated task, or narrow what the agent reads.\n\n**Limits.** The native `compaction` event undercounts compactions. Over seven days, the pack measured 25 events against 51 `compact_boundary` transcript rows.",
+        "text": "Counts native `compaction` events per session in `compactions` over each hour. Claude Code compacts a conversation when its context fills up or when the user runs `/compact`; the `Trigger` column records which. A warning records at five or more compactions in the hour, with at most 20 tracked sessions.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/sessions/{SessionId}\",\"params\":{\"SessionId\":{\"@expr/get\":\"SessionId\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/session_compactions\"},{\"@block/use_lazy\":\"@frames/@claude_code/sessions/session.templates.json#/block/cost_detail\"}]}}}}}}}\n```\n\nOpen the [session page](frame:@claude_code/sessions/{SessionId}).\n\n**Next steps.** The Compactions table shows each compaction's trigger and context size. Context per request plots token use across requests and marks the first request after each compaction. Frequent compaction means that each turn adds a lot of context, for example through large tool results or file reads. Start a new session with `/clear` for an unrelated task, or narrow what the agent reads.\n\n**Limits.** The native `compaction` event undercounts compactions. Over seven days, the pack measured 25 events against 51 `compact_boundary` transcript rows.",
         "extend": {
           "SessionId": {
             "@expr/get": "instance_key"
@@ -491,223 +275,10 @@
         }
       }
     },
-    "internal_errors": {
-      "title": "Internal errors",
-      "description": "Internal error events per app version over 15 minutes, any.",
-      "guide": "Counts `internal_error` events in `lifecycle_events` per Claude Code version (`app.version`) over each 15-minute window. Each version has its own alert.\n\n**Levels.** A warning starts with the first event in a window and ends after a window without one.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"AppVersion_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"AppVersion\"}}},\"AppVersion\":{\"@expr/get\":\"AppVersion_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/version_internal_errors\"}}}}}}}\n```\n\n**Next steps.** The chart shows when the errors happened on this version; the New app version rule records when each version first appears. Query `lifecycle_events` for the affected sessions and users. If a newer release exists, update with `claude update`, and report errors that persist to Anthropic.",
-      "enabled": true,
-      "schedule": {
-        "every": "15m",
-        "delay": "1m"
-      },
-      "execute": {
-        "threshold": {
-          "from": "lifecycle_events",
-          "group_by": "AppVersion",
-          "where": "EventName = 'internal_error' AND AppVersion != ''",
-          "value": "count()",
-          "alert": {
-            "levels": {
-              "warning": {
-                "above": 0
-              }
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "agent"
-            }
-          }
-        }
-      }
-    },
-    "retention_sweep_errors": {
-      "title": "Retention sweep errors",
-      "description": "Errors recorded by retention sweeps over the last hour, any.",
-      "guide": "Sums `SweepErrors` (the `error_count` attribute) over every `retention_sweep` event in each hour. Claude Code runs a retention sweep to delete local session history older than its `cleanupPeriodDays` setting, 30 days by default. `SweepErrors` counts the errors that a sweep reported.\n\n**Levels.** One alert covers the whole deployment. A warning starts with the first error and ends after an hour without errors.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/sweep_errors\"}}}}}}}\n```\n\n**Next steps.** The table shows the affected machines and their sweep results. Check the file permissions under `~/.claude` on those machines.",
-      "enabled": true,
-      "schedule": {
-        "every": "1h",
-        "delay": "1m"
-      },
-      "execute": {
-        "threshold": {
-          "from": "retention_sweeps",
-          "value": "SweepErrorTotal",
-          "alert": {
-            "levels": {
-              "warning": {
-                "above": 0
-              }
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "agent"
-            }
-          }
-        }
-      }
-    },
-    "output_rate_change": {
-      "title": "Output rate drop",
-      "description": "Output tokens per second per model, hourly over 24 hours, on a downward step.",
-      "guide": "Computes `OutputTokensPerSecond` per model on `llm_requests` in hourly buckets over the last 24 hours. The value is output tokens divided by request duration. The `changes` detector looks for step changes in each model's series. A step is confirmed once five hourly buckets follow it, so a change is recorded about five hours after it happens.\n\n**Levels.** A downward step records an info-level alert. An upward step records a change event without an alert level.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"Model_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"Model\"}}},\"Model\":{\"@expr/get\":\"Model_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/model_output_rate\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/reliability.templates.json#/block/ttft\"}}}}}}}\n```\n\n**Next steps.** Compare the model's output rate with Time to first token for the same period. Request duration includes the wait for the first token, so slower first tokens or a shift toward short responses also lower the rate. Generation speed on the [Reliability tab](frame:@claude_code/reliability) compares the models.",
-      "enabled": true,
-      "schedule": {
-        "every": "1h",
-        "delay": "1m"
-      },
-      "execute": {
-        "changes": {
-          "from": "llm_requests",
-          "group_by": "Model",
-          "where": "Model != ''",
-          "value": "OutputTokensPerSecond",
-          "interval": "1h",
-          "window": "24h",
-          "kinds": ["step"],
-          "alert": {
-            "levels": {
-              "info": "change_direction = 'down'"
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "agent"
-            }
-          }
-        }
-      }
-    },
-    "retry_rate_change": {
-      "title": "Retry rate rise",
-      "description": "The retry share of LLM requests per model, hourly over 24 hours, on an upward step.",
-      "guide": "Computes `RetryRate` per requested model on `llm_request_spans` in hourly buckets over the last 24 hours. `RetryRate` is the share of request spans with an `attempt` above 1. Claude Code retries a request after a retryable API error, such as a 429 or an overloaded response. A step is confirmed once five hourly buckets follow it, so a change is recorded about five hours after it happens.\n\n**Levels.** An upward step records an info-level alert. A downward step records a change event without an alert level.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"GenAiRequestModel_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"GenAiRequestModel\"}}},\"GenAiRequestModel\":{\"@expr/get\":\"GenAiRequestModel_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/model_retry_rate\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/reliability.templates.json#/block/api_errors\"}}}}}}}\n```\n\n**Next steps.** Compare the model's retry rate with the API errors table for the same period. The status codes show whether rate limits or API errors cause the retries.\n\n**Limits.** The rule requires the traces exporter.",
-      "enabled": true,
-      "schedule": {
-        "every": "1h",
-        "delay": "1m"
-      },
-      "execute": {
-        "changes": {
-          "from": "llm_request_spans",
-          "group_by": "GenAiRequestModel",
-          "where": "GenAiRequestModel != ''",
-          "value": "RetryRate",
-          "interval": "1h",
-          "window": "24h",
-          "kinds": ["step"],
-          "alert": {
-            "levels": {
-              "info": "change_direction = 'up'"
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "agent"
-            }
-          }
-        }
-      }
-    },
-    "cache_write_share_change": {
-      "title": "Cache write share rise",
-      "description": "The cache-write share of tokens per model family, hourly over 24 hours, on an upward step.",
-      "guide": "Computes `CacheWriteShare` per model family on `metrics_sum` in hourly buckets over the last 24 hours. The value is cache-creation tokens divided by all input-side tokens: input, cache-read, and cache-creation. The pack measured a daily share between 1.2% and 2.9%. A step is confirmed once five hourly buckets follow it.\n\n**Levels.** An upward step records an info-level alert. A downward step records a change event without an alert level.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"ModelFamily_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"ModelFamily\"}}},\"ModelFamily\":{\"@expr/get\":\"ModelFamily_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/family_cache_write_share\"}}}}}}}\n```\n\n**Next steps.** A rise means that more of each prompt is written to the cache instead of read from it. Common causes are a changed prompt prefix, such as edited instructions or a changed set of tools and MCP servers, and more new sessions. Cache writes cost more than uncached input tokens, so a sustained rise raises cost. Cache-write share on the [Usage tab](frame:@claude_code/usage) compares the families.",
-      "enabled": true,
-      "schedule": {
-        "every": "1h",
-        "delay": "1m"
-      },
-      "execute": {
-        "changes": {
-          "from": "metrics_sum",
-          "group_by": "ModelFamily",
-          "where": "ModelFamily != ''",
-          "value": "CacheWriteShare",
-          "interval": "1h",
-          "window": "24h",
-          "kinds": ["step"],
-          "alert": {
-            "levels": {
-              "info": "change_direction = 'up'"
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "agent"
-            }
-          }
-        }
-      }
-    },
-    "edit_accept_rate_change": {
-      "title": "Edit accept rate drop",
-      "description": "The share of accepted code edits per language, hourly over 24 hours, on a downward step.",
-      "guide": "Computes `EditAcceptRate` per language on `code_edits` (the `claude_code.code_edit_tool.decision` metric) in hourly buckets over the last 24 hours. The value is accepted edit decisions divided by all edit decisions. The pack measured this rate close to 1, so a step down stands out. A step is confirmed once five hourly buckets follow it.\n\n**Levels.** A downward step records an info-level alert. An upward step records a change event without an alert level.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"EditLanguage_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"EditLanguage\"}}},\"EditLanguage\":{\"@expr/get\":\"EditLanguage_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/language_edits\"}}}}}}}\n```\n\n**Next steps.** A drop means that more edits in that language were rejected. The table shows whether one user, tool, or decision source accounts for the rejections.",
-      "enabled": true,
-      "schedule": {
-        "every": "1h",
-        "delay": "1m"
-      },
-      "execute": {
-        "changes": {
-          "from": "code_edits",
-          "group_by": "EditLanguage",
-          "where": "EditLanguage != ''",
-          "value": "EditAcceptRate",
-          "interval": "1h",
-          "window": "24h",
-          "kinds": ["step"],
-          "alert": {
-            "levels": {
-              "info": "change_direction = 'down'"
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "agent"
-            }
-          }
-        }
-      }
-    },
-    "fleet_activity_change": {
-      "title": "Fleet activity rise",
-      "description": "Distinct sessions per entrypoint, hourly over 24 hours, on an upward step.",
-      "guide": "Counts distinct sessions per entrypoint (`app.entrypoint`) on `events` in hourly buckets over the last 24 hours. The `changes` detector looks for step changes in each entrypoint's series, and a step is confirmed once five hourly buckets follow it.\n\n**Levels.** An upward step records an info-level alert. A downward step records a change event without an alert level.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"Entrypoint_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"Entrypoint\"}}},\"Entrypoint\":{\"@expr/get\":\"Entrypoint_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/entrypoint_sessions\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/work.templates.json#/block/entrypoints\"}}}}}}}\n```\n\n**Next steps.** The chart shows when the rise started. `events` also counts processes that start and spend no tokens, so a script or SDK integration that launches many short processes raises the count without more conversations. Where people run it shows the entrypoint mix.",
-      "enabled": true,
-      "schedule": {
-        "every": "1h",
-        "delay": "1m"
-      },
-      "execute": {
-        "changes": {
-          "from": "events",
-          "group_by": "Entrypoint",
-          "where": "Entrypoint != ''",
-          "value": "uniq(SessionId)",
-          "interval": "1h",
-          "window": "24h",
-          "kinds": ["step"],
-          "alert": {
-            "levels": {
-              "info": "change_direction = 'up'"
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "agent"
-            }
-          }
-        }
-      }
-    },
     "new_app_version": {
       "title": "New app version",
       "description": "An app version not seen in the last 30 days appears in events, recorded as a version change.",
-      "guide": "Tracks every Claude Code version (`app.version`) seen on `events`, checked hourly. A version not seen in the previous 30 days records an info-level change event, with the version in the change's `to` value. When the rule is first enabled, it registers the versions of the last 30 days without recording anything.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"AppVersion_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"AppVersion\"}}},\"AppVersion\":{\"@expr/get\":\"AppVersion_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/version_sessions\"}}}}}}}\n```\n\n**Next steps.** The chart shows the rollout of the version. Watch the reliability rules after it, such as Internal errors, Tool failures, and LLM failures, and compare their rates by `AppVersion`. `AppVersion` is the Claude Code version. `SurfaceVersion` is the build of the desktop app or editor extension around it.",
+      "guide": "Tracks every Claude Code version (`app.version`) seen on `events`, checked hourly. A version not seen in the previous 30 days records a change event, with the version in the change's `to` value. When the rule is first enabled, it registers the versions of the last 30 days without recording anything.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"AppVersion_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"AppVersion\"}}},\"AppVersion\":{\"@expr/get\":\"AppVersion_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/version_sessions\"}}}}}}}\n```\n\n**Next steps.** The chart shows the rollout of the version. Watch the reliability rules after it, such as Internal errors, Tool failures, and LLM failures, and compare their rates by `AppVersion`. `AppVersion` is the Claude Code version. `SurfaceVersion` is the build of the desktop app or editor extension around it.",
       "enabled": true,
       "schedule": {
         "every": "1h",
@@ -719,11 +290,6 @@
           "group_by": "AppVersion",
           "where": "AppVersion != ''",
           "remember": "30d",
-          "alert": {
-            "levels": {
-              "info": "1"
-            }
-          },
           "attributes": {
             "subject.type": {
               "literal": "agent"
@@ -735,147 +301,6 @@
             },
             "to": {
               "sql": "AppVersion"
-            }
-          }
-        }
-      }
-    },
-    "new_plugin": {
-      "title": "New plugin",
-      "description": "A plugin and marketplace pair not seen in the last 30 days loads.",
-      "guide": "Tracks every plugin and marketplace pair seen on `plugin_loads`, checked hourly. A pair not seen in the previous 30 days records an info-level change event. When the rule is first enabled, it registers the pairs of the last 30 days without recording anything.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"PluginName_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"PluginName\"}}},\"PluginName\":{\"@expr/get\":\"PluginName_row.Value\"},\"MarketplaceName_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"MarketplaceName\"}}},\"MarketplaceName\":{\"@expr/get\":\"MarketplaceName_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/plugin_loads_table\"}}}}}}}\n```\n\n**Next steps.** Review the plugin and the marketplace it came from. The table shows which users loaded it, through which setting, and whether it adds hooks or MCP servers.\n\n**Limits.** Without `OTEL_LOG_TOOL_DETAILS`, custom plugin names collapse to `custom`, so new plugins don't appear as new pairs.",
-      "enabled": true,
-      "schedule": {
-        "every": "1h",
-        "delay": "1m"
-      },
-      "execute": {
-        "appears": {
-          "from": "plugin_loads",
-          "group_by": ["PluginName", "MarketplaceName"],
-          "where": "PluginName != ''",
-          "remember": "30d",
-          "alert": {
-            "levels": {
-              "info": "1"
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "agent"
-            }
-          }
-        }
-      }
-    },
-    "new_hook": {
-      "title": "New hook",
-      "description": "A hook name and event pair not seen in the last 30 days registers.",
-      "guide": {
-        "text": "Tracks every hook name and hook event pair seen on `hook_registrations`, checked hourly. A pair not seen in the previous 30 days records an info-level change event. When the rule is first enabled, it registers the pairs of the last 30 days without recording anything.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"HookEvent_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"HookEvent\"}}},\"HookEvent\":{\"@expr/get\":\"HookEvent_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code/hooks/{HookName}\",\"params\":{\"HookName\":{\"@expr/get\":\"HookName\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/hooks/hook.templates.json#/block/hook_registrations_table\"},{\"@block/use_lazy\":\"@frames/@claude_code/hooks/hook.templates.json#/block/hook_runs_ts\"}]}}}}}}}}\n```\n\nOpen the [hook page](frame:@claude_code/hooks/{HookName}).\n\n**Next steps.** Hooks run shell commands with the user's permissions whenever their event fires. The registrations table shows the hook's source, type, and matcher. Confirm that the hook comes from a configuration or plugin you expect, and review its command.",
-        "extend": {
-          "HookName_row": {
-            "@expr/use_lazy": {
-              "ref": "@frames/@core/detections.templates.json#/expr/detection_group",
-              "params": {
-                "name": "HookName"
-              }
-            }
-          },
-          "HookName": {
-            "@expr/get": "HookName_row.Value"
-          }
-        }
-      },
-      "enabled": true,
-      "schedule": {
-        "every": "1h",
-        "delay": "1m"
-      },
-      "execute": {
-        "appears": {
-          "from": "hook_registrations",
-          "group_by": ["HookName", "HookEvent"],
-          "where": "HookName != '' AND HookEvent != ''",
-          "remember": "30d",
-          "alert": {
-            "levels": {
-              "info": "1"
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "agent"
-            }
-          }
-        }
-      }
-    },
-    "new_skill": {
-      "title": "New skill",
-      "description": "A skill name not seen in the last 30 days activates.",
-      "guide": {
-        "text": "Tracks every skill name seen on `skill_activations` (the `skill_activated` event), checked hourly. A skill not seen in the previous 30 days records an info-level change event. When the rule is first enabled, it registers the skills of the last 30 days without recording anything.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/skills/{SkillName}\",\"params\":{\"SkillName\":{\"@expr/get\":\"SkillName\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/skills/skill.templates.json#/block/skill_calls_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/skills/skill.templates.json#/block/skill_sessions\"}]}}}}}}}\n```\n\nOpen the [skill page](frame:@claude_code/skills/{SkillName}).\n\n**Next steps.** The charts show what the skill dispatches and which sessions used it. `SkillSource` and `SkillTrigger` on `skill_activations` show where the skill came from and how it was invoked.\n\n**Limits.** Earlier Claude Code builds didn't emit `skill_activated`. Without `OTEL_LOG_TOOL_DETAILS`, custom skill names collapse to `custom`.",
-        "extend": {
-          "SkillName": {
-            "@expr/get": "instance_key"
-          }
-        }
-      },
-      "enabled": true,
-      "schedule": {
-        "every": "1h",
-        "delay": "1m"
-      },
-      "execute": {
-        "appears": {
-          "from": "skill_activations",
-          "group_by": "SkillName",
-          "where": "SkillName != ''",
-          "remember": "30d",
-          "alert": {
-            "levels": {
-              "info": "1"
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "agent"
-            }
-          }
-        }
-      }
-    },
-    "new_agent": {
-      "title": "New agent",
-      "description": "An agent name not seen in the last 30 days runs.",
-      "guide": {
-        "text": "Tracks every sub-agent name seen on `subagent_runs` (the `subagent_completed` event), checked hourly. An agent not seen in the previous 30 days records an info-level change event when its first run completes. When the rule is first enabled, it registers the agents of the last 30 days without recording anything.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/agents/{AgentName}\",\"params\":{\"AgentName\":{\"@expr/get\":\"AgentName\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/agents/agent.templates.json#/block/agent_spend_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/agents/agent.templates.json#/block/agent_runs_table\"}]}}}}}}}\n```\n\nOpen the [agent page](frame:@claude_code/agents/{AgentName}).\n\n**Next steps.** The chart and table show the agent's spend and runs. `AgentSource` and `IsBuiltIn` on `subagent_runs` show where the agent is defined and whether it is built in.\n\n**Limits.** Without `OTEL_LOG_TOOL_DETAILS`, custom agent names collapse to `custom`.",
-        "extend": {
-          "AgentName": {
-            "@expr/get": "instance_key"
-          }
-        }
-      },
-      "enabled": true,
-      "schedule": {
-        "every": "1h",
-        "delay": "1m"
-      },
-      "execute": {
-        "appears": {
-          "from": "subagent_runs",
-          "group_by": "AgentName",
-          "where": "AgentName != ''",
-          "remember": "30d",
-          "alert": {
-            "levels": {
-              "info": "1"
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "agent"
             }
           }
         }
@@ -1023,46 +448,6 @@
         }
       }
     },
-    "approval_friction": {
-      "title": "Approval friction",
-      "version": 2,
-      "description": "One installation accumulates more than ten minutes of approval waits lasting at least two seconds in one day.",
-      "guide": "Sums the approval waits per installation on `approval_waits` (the `claude_code.tool.blocked_on_user` span) once a day, counting only waits of at least two seconds. An installation with more than ten minutes of waiting records an info-level recommendation. At most 20 instances are tracked. A wait lasts until the user answers, so a prompt left open while the user is away counts in full.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"InstallationId_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"InstallationId\"}}},\"InstallationId\":{\"@expr/get\":\"InstallationId_row.Value\"},\"UserEmail_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"UserEmail\"}}},\"UserEmail\":{\"@expr/get\":\"UserEmail_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/approval_waits\"}}}}}}}\n```\n\n**Next steps.** The spans don't carry a tool name, so the table lists the tools the user decided by hand instead. Add the safe ones that users approve repeatedly to `permissions.allow` in Claude Code's settings.\n\n**Limits.** The rule requires the traces exporter.",
-      "enabled": true,
-      "schedule": {
-        "every": "1d",
-        "delay": "1m"
-      },
-      "execute": {
-        "threshold": {
-          "from": "approval_waits",
-          "group_by": ["InstallationId", "UserEmail"],
-          "where": "InstallationId != '' AND DurationMs >= 2000",
-          "value": "BlockedSeconds",
-          "alert": {
-            "levels": {
-              "info": {
-                "above": 600
-              }
-            },
-            "limit": 20
-          },
-          "recommend": {
-            "title": {
-              "literal": "Allowlist frequently approved tools"
-            },
-            "body": {
-              "literal": "Review and allowlist appropriate tools responsible for repeated approval waits."
-            }
-          },
-          "resource_attributes": {
-            "user.id": {
-              "sql": "InstallationId"
-            }
-          }
-        }
-      }
-    },
     "human_rejection_repeat": {
       "title": "Repeated rejections",
       "version": 2,
@@ -1104,86 +489,6 @@
             },
             "body": {
               "literal": "Review this tool's instructions and permissions."
-            }
-          }
-        }
-      }
-    },
-    "tool_roster_bloat": {
-      "title": "Tool roster bloat",
-      "version": 2,
-      "description": "The median tools offered per LLM request exceeds 80 for one installation in one day.",
-      "guide": "Computes `ToolsCountP50`, the median number of tools offered per request, per installation on `llm_request_spans` once a day. An installation above 80 tools records an info-level recommendation. At most 20 instances are tracked.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"InstallationId_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"InstallationId\"}}},\"InstallationId\":{\"@expr/get\":\"InstallationId_row.Value\"},\"UserEmail_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"UserEmail\"}}},\"UserEmail\":{\"@expr/get\":\"UserEmail_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/roster_size\"}}}}}}}\n```\n\n**Next steps.** Each connected MCP server adds its tools to the roster; the chart shows the roster size over time. The Unused MCP server rule lists servers that an installation connects to and never calls. Disable those servers, or limit them to the projects that use them.\n\n**Limits.** `ToolsCount` exists only with detailed tracing enabled.",
-      "enabled": true,
-      "schedule": {
-        "every": "1d",
-        "delay": "1m"
-      },
-      "execute": {
-        "threshold": {
-          "from": "llm_request_spans",
-          "group_by": ["InstallationId", "UserEmail"],
-          "where": "InstallationId != '' AND ToolsCount IS NOT NULL",
-          "value": "ToolsCountP50",
-          "alert": {
-            "levels": {
-              "info": {
-                "above": 80
-              }
-            },
-            "limit": 20
-          },
-          "recommend": {
-            "title": {
-              "literal": "Reduce the tool roster"
-            },
-            "body": {
-              "literal": "Disable unused MCP servers to reduce the tool roster."
-            }
-          },
-          "resource_attributes": {
-            "user.id": {
-              "sql": "InstallationId"
-            }
-          }
-        }
-      }
-    },
-    "system_prompt_bloat": {
-      "title": "System prompt bloat",
-      "version": 2,
-      "description": "The median system prompt exceeds 100,000 characters for one installation in one day.",
-      "guide": "Computes `SystemPromptLengthP50`, the median system prompt length in characters, per installation on `llm_request_spans` once a day. An installation above 100,000 characters records an info-level recommendation. At most 20 instances are tracked. The system prompt is sent with every request, so its size adds to the context of every call.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"InstallationId_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"InstallationId\"}}},\"InstallationId\":{\"@expr/get\":\"InstallationId_row.Value\"},\"UserEmail_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"UserEmail\"}}},\"UserEmail\":{\"@expr/get\":\"UserEmail_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/system_prompt_size\"}}}}}}}\n```\n\n**Next steps.** The chart shows the prompt size over time. With `OTEL_LOG_USER_PROMPTS` enabled, `system_prompts` holds the full text behind each `SystemPromptHash`; read `SystemPromptBody` to see what fills the prompt. Trim the parts that the installation adds, such as text appended with `--append-system-prompt` or a long custom output style.\n\n**Limits.** `SystemPromptLength` exists only with detailed tracing enabled.",
-      "enabled": true,
-      "schedule": {
-        "every": "1d",
-        "delay": "1m"
-      },
-      "execute": {
-        "threshold": {
-          "from": "llm_request_spans",
-          "group_by": ["InstallationId", "UserEmail"],
-          "where": "InstallationId != '' AND SystemPromptLength IS NOT NULL",
-          "value": "SystemPromptLengthP50",
-          "alert": {
-            "levels": {
-              "info": {
-                "above": 100000
-              }
-            },
-            "limit": 20
-          },
-          "recommend": {
-            "title": {
-              "literal": "Trim the system prompt"
-            },
-            "body": {
-              "literal": "Trim CLAUDE.md and injected context."
-            }
-          },
-          "resource_attributes": {
-            "user.id": {
-              "sql": "InstallationId"
             }
           }
         }
@@ -1255,10 +560,10 @@
     },
     "tool_failure_rate": {
       "title": "Tool failures",
-      "version": 2,
-      "description": "The share of failed tool calls per tool over five minutes, over 30% with at least five calls, resolving under 20%.",
+      "version": 3,
+      "description": "The share of failed tool calls per tool other than Bash over five minutes, over 30% with at least five calls, resolving under 20%.",
       "guide": {
-        "text": "Computes `ToolFailureRate` per tool name on `tool_executions` over each five-minute window. A call counts as failed when its `tool_result` event doesn't report `success` as `true`. A tool is evaluated only when it was called at least five times in the window.\n\n**Levels.** A warning starts above 30% and ends below 20%. The gap between the two thresholds keeps a tool near 30% from opening and closing an alert on every run. The pack measured a baseline of 1.8% for Bash.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/tools/{ToolName}\",\"params\":{\"ToolName\":{\"@expr/get\":\"ToolName\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/tools/tool.templates.json#/block/tool_calls_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/tools/tool.templates.json#/block/tool_failures\"},{\"@block/use_lazy\":\"@frames/@claude_code/tools/tool.templates.json#/block/tool_recent\"}]}}}}}}}\n```\n\nOpen the [tool page](frame:@claude_code/tools/{ToolName}).\n\n**Next steps.** Error type and Example message show why calls fail, and Recent calls shows the sessions.\n\n**Limits.** MCP tools carry their `mcp__<server>__<tool>` name only when `OTEL_LOG_TOOL_DETAILS=1` is set; without it, every MCP call reports as `mcp_tool`. Without it, failures of all MCP tools share one instance.",
+        "text": "Computes `ToolFailureRate` per tool name on `tool_executions` over each five-minute window. A call counts as failed when its `tool_result` event doesn't report `success` as `true`. A tool is evaluated only when it was called at least five times in the window. Bash is excluded, because a command such as a failing test run reports a failure while the tool works.\n\n**Levels.** A warning starts above 30% and ends below 20%. The gap between the two thresholds keeps a tool near 30% from opening and closing an alert on every run.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/tools/{ToolName}\",\"params\":{\"ToolName\":{\"@expr/get\":\"ToolName\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/tools/tool.templates.json#/block/tool_calls_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/tools/tool.templates.json#/block/tool_failures\"},{\"@block/use_lazy\":\"@frames/@claude_code/tools/tool.templates.json#/block/tool_recent\"}]}}}}}}}\n```\n\nOpen the [tool page](frame:@claude_code/tools/{ToolName}).\n\n**Next steps.** Error type and Example message show why calls fail, and Recent calls shows the sessions.\n\n**Limits.** MCP tools carry their `mcp__<server>__<tool>` name only when `OTEL_LOG_TOOL_DETAILS=1` is set; without it, every MCP call reports as `mcp_tool`. Without it, failures of all MCP tools share one instance.",
         "extend": {
           "ToolName": {
             "@expr/get": "instance_key"
@@ -1291,13 +596,14 @@
             "subject.type": {
               "literal": "tool"
             }
-          }
+          },
+          "where": "ToolName != 'Bash'"
         }
       }
     },
     "mcp_connection_failing": {
       "title": "MCP connection failures",
-      "description": "Failed MCP connection attempts per server over five minutes, any, sustained for two consecutive runs.",
+      "description": "Any failed MCP connection attempts per server over five minutes for two consecutive runs.",
       "guide": {
         "text": "Counts `mcp_server_connection` events with status `failed` per MCP server on `mcp_connections` over each five-minute window.\n\n**Levels.** A warning starts after two consecutive runs with at least one failed attempt. It ends after the first run without one.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/mcp/servers/{McpServerName}\",\"params\":{\"McpServerName\":{\"@expr/get\":\"Server\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/mcp/servers/server.templates.json#/block/mcp_connections_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/connection_failures\"}]}}}}}}}\n```\n\nOpen the [server page](frame:@claude_code/mcp/servers/{McpServerName}).\n\n**Next steps.** The Failed connections table shows the error of each attempt. Run `claude mcp list` on an affected machine to check each server's connection. Common causes are a server command that isn't installed, missing credentials or environment variables, and an unreachable URL for a remote server.",
         "extend": {
@@ -1351,69 +657,20 @@
         }
       }
     },
-    "hook_blocking_errors": {
-      "title": "Hook blocking errors",
-      "description": "Blocking hook errors per hook name over five minutes, any.",
-      "guide": {
-        "text": "Sums `HookBlockingCount` (the `num_blocking` attribute) per hook name on `hook_executions` over each five-minute window. A blocking result stops the action that the hook ran for, such as a tool call, and Claude Code passes the hook's error output to the model. The pack measured no blocking results in 32,857 hook runs.\n\n**Levels.** A warning starts with the first blocking result in a window and ends after a window without one.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/hooks/{HookName}\",\"params\":{\"HookName\":{\"@expr/get\":\"HookName\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/hooks/hook.templates.json#/block/hook_runs_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/hooks/hook.templates.json#/block/hook_runs_table\"}]}}}}}}}\n```\n\nOpen the [hook page](frame:@claude_code/hooks/{HookName}).\n\n**Next steps.** Recent runs shows when the hook blocked and in which sessions. A guard hook that rejects an action on purpose also produces a blocking result, so check whether the block was intended before changing the hook.",
-        "extend": {
-          "HookName": {
-            "@expr/get": "instance_key"
-          }
-        }
-      },
-      "enabled": true,
-      "schedule": {
-        "every": "5m",
-        "delay": "1m"
-      },
-      "execute": {
-        "threshold": {
-          "from": "hook_executions",
-          "group_by": "HookName",
-          "value": "toFloat64(BlockedHookCount)",
-          "alert": {
-            "levels": {
-              "warning": {
-                "above": 0
-              }
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "hook"
-            }
-          }
-        }
-      }
-    },
     "rate_limited": {
       "title": "Rate limited",
-      "description": "API responses with status 429 over five minutes, any.",
-      "guide": "Counts `api_errors` rows with status code 429 over each five-minute window. `api_errors` holds both `api_error` and `api_retries_exhausted` events. One alert covers the whole deployment.\n\n**Levels.** A warning starts with the first 429 in a window and ends after a window without one.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/api_errors_series\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/reliability.templates.json#/block/api_errors\"}}}}}}}\n```\n\n**Next steps.** The chart shows the 429 responses over time, and the API errors table the model and session of each. Query `api_errors` grouped by `UserEmail` and `Model` to find the accounts that hit the limit. Claude Code retries rate-limited requests, and `api_retries_exhausted` events mark requests that ran out of retries. Reduce parallel sessions and sub-agents, or raise the account's rate limits.",
+      "version": 2,
+      "description": "Rate-limited API requests per user over the last 24 hours, over 20 by default.",
+      "guide": "Counts `api_errors` rows with status code 429 per user over the last 24 hours, checked hourly. At most 20 users are tracked.\n\n**Levels.** A warning starts above the `threshold` parameter, 20 by default, and ends at or below it.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"UserEmail_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"UserEmail\"}}},\"UserEmail\":{\"@expr/get\":\"UserEmail_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code/users/{UserEmail}\",\"params\":{\"UserEmail\":{\"@expr/get\":\"UserEmail\"}},\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/api_errors_series\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"UserEmail_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"UserEmail\"}}},\"UserEmail\":{\"@expr/get\":\"UserEmail_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code/users/{UserEmail}\",\"params\":{\"UserEmail\":{\"@expr/get\":\"UserEmail\"}},\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/reliability.templates.json#/block/api_errors\"}}}}}}}\n```\n\n**Next steps.** Claude Code retries rate-limited requests, so occasional limits only slow a session down. A user who reaches the limit every day needs fewer parallel sessions and sub-agents, or a higher limit.\n\n**Limits.** Requests from API-key sign-ins carry no email and share one instance per installation.",
       "enabled": true,
       "schedule": {
-        "every": "5m",
+        "every": "1h",
+        "window": "24h",
         "delay": "1m"
       },
-      "execute": {
-        "threshold": {
-          "from": "api_errors",
-          "where": "ApiStatusCode = '429'",
-          "value": "toFloat64(count())",
-          "alert": {
-            "levels": {
-              "warning": {
-                "above": 0
-              }
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "agent"
-            }
-          }
-        }
+      "use": {
+        "ref": "./workflows.templates.json#/workflow/rate_limited",
+        "params": {}
       }
     },
     "session_cost_outlier": {
@@ -1482,83 +739,12 @@
         }
       }
     },
-    "daily_agent_cost_report": {
-      "title": "Daily agent cost",
-      "description": "Emits one daily cost report per model with its cost and session count at 08:00, backfilling up to seven missed days.",
-      "guide": "Runs every day at 08:00 UTC and emits one `report.daily_agent_cost` log record per model with nonzero cost over the previous 24 hours. Each record carries the model's cost in `report.cost_usd` and its distinct sessions in `report.sessions`. After downtime, the server also runs up to seven missed days, oldest first.\n\n**Reading the report.** Cost sums the `claude_code.cost.usage` metric, which is a list-price estimate for subscription users. The session count reads `session.id` on the model's cost datapoints, so a session that used two models counts once under each model.",
-      "enabled": true,
-      "schedule": {
-        "every": {
-          "day": {
-            "at": "08:00"
-          }
-        },
-        "catch_up": {
-          "backfill": {
-            "limit": 7
-          }
-        }
-      },
-      "execute": {
-        "steps": [
-          {
-            "@expr/query": {
-              "from": "cost_usage",
-              "select": [
-                "Model",
-                {
-                  "as": {
-                    "Cost": "sum(Value)"
-                  }
-                },
-                {
-                  "as": {
-                    "SessionCount": "toFloat64(uniqIf(Attributes['session.id'], Attributes['session.id'] != ''))"
-                  }
-                }
-              ],
-              "where": "Model != ''",
-              "group_by": "Model"
-            }
-          },
-          {
-            "@expr/emit": {
-              "log": {
-                "event_name": "report.daily_agent_cost",
-                "severity": "info",
-                "where": "Cost > 0",
-                "body": {
-                  "sql": "concat('Daily cost for ', Model, ': $', toString(round(Cost, 2)), ' across ', toString(toUInt64(SessionCount)), ' sessions')"
-                },
-                "attributes": {
-                  "report.kind": {
-                    "literal": "daily_agent_cost"
-                  },
-                  "report.model": {
-                    "sql": "Model"
-                  },
-                  "report.cost_usd": {
-                    "sql": "toString(Cost)"
-                  },
-                  "report.sessions": {
-                    "sql": "toString(SessionCount)"
-                  },
-                  "subject.type": {
-                    "literal": "model"
-                  }
-                }
-              }
-            }
-          }
-        ]
-      }
-    },
     "new_user": {
       "title": "New user",
       "version": 2,
       "description": "A user email not seen in the last 30 days appears in events.",
       "guide": {
-        "text": "Tracks every user email (`user.email`) seen on `events`, checked every 15 minutes. An email not seen in the previous 30 days records an info-level change event. When the rule is first enabled, it registers the emails of the last 30 days without recording anything.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/users/{UserEmail}\",\"params\":{\"UserEmail\":{\"@expr/get\":\"UserEmail\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/users/user.templates.json#/block/user_spend_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/users/user.templates.json#/block/user_surfaces\"},{\"@block/use_lazy\":\"@frames/@claude_code/users/user.templates.json#/block/user_sessions\"}]}}}}}}}\n```\n\nOpen the [user page](frame:@claude_code/users/{UserEmail}).\n\n**Next steps.** The charts show the person's spend, surfaces, and sessions. Confirm that the account belongs to your organization.\n\n**Limits.** Claude Code sets `user.email` only for accounts signed in with OAuth, so API-key users don't appear.",
+        "text": "Tracks every user email (`user.email`) seen on `events`, checked every 15 minutes. An email not seen in the previous 30 days records a change event. When the rule is first enabled, it registers the emails of the last 30 days without recording anything.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/users/{UserEmail}\",\"params\":{\"UserEmail\":{\"@expr/get\":\"UserEmail\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/users/user.templates.json#/block/user_spend_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/users/user.templates.json#/block/user_surfaces\"},{\"@block/use_lazy\":\"@frames/@claude_code/users/user.templates.json#/block/user_sessions\"}]}}}}}}}\n```\n\nOpen the [user page](frame:@claude_code/users/{UserEmail}).\n\n**Next steps.** The charts show the person's spend, surfaces, and sessions. Confirm that the account belongs to your organization.\n\n**Limits.** Claude Code sets `user.email` only for accounts signed in with OAuth, so API-key users don't appear.",
         "extend": {
           "UserEmail": {
             "@expr/get": "instance_key"
@@ -1576,11 +762,6 @@
           "where": "UserEmail != ''",
           "group_by": "UserEmail",
           "remember": "30d",
-          "alert": {
-            "levels": {
-              "info": "1"
-            }
-          },
           "attributes": {
             "subject.type": {
               "literal": "user"
@@ -1637,78 +818,11 @@
         }
       }
     },
-    "ttft_change": {
-      "title": "First token step up",
-      "description": "The p95 time to first token per model at 15-minute intervals over 24 hours, on an upward step of at least one second.",
-      "guide": "Computes `TtftP95`, the 95th percentile of time to first token, per requested model on `llm_request_spans` in 15-minute buckets over the last 24 hours. The `changes` detector looks for step changes in each model's series. A step is confirmed once five buckets follow it, so a change is recorded about 75 minutes after it happens.\n\n**Levels.** An upward step that raises the p95 by at least 1,000 ms records a critical alert. Smaller upward steps and downward steps record change events without an alert level. The detector ignores steps smaller than one standard deviation of the series. The Slow first token rule alerts on a fixed 15-second bar instead.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"GenAiRequestModel_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"GenAiRequestModel\"}}},\"GenAiRequestModel\":{\"@expr/get\":\"GenAiRequestModel_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/model_ttft\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/reliability.templates.json#/block/ttft\"}}}}}}}\n```\n\n**Next steps.** Compare the model's first-token p95 with the fleet-wide percentiles. A step on every model at once points to the API; check Anthropic's status page. A step on one model only can follow a change in workload, because longer prompts take longer to process.\n\n**Limits.** The rule requires the traces exporter.",
-      "enabled": true,
-      "schedule": {
-        "every": "15m",
-        "delay": "1m"
-      },
-      "execute": {
-        "changes": {
-          "from": "llm_request_spans",
-          "where": "GenAiRequestModel != ''",
-          "group_by": "GenAiRequestModel",
-          "value": "TtftP95",
-          "interval": "15m",
-          "window": "24h",
-          "kinds": ["step"],
-          "min_magnitude": 1,
-          "alert": {
-            "levels": {
-              "critical": "change_direction = 'up' AND change_value_after - change_value_before >= 1000"
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "model"
-            }
-          }
-        }
-      }
-    },
-    "new_tool": {
-      "title": "Tool first seen",
-      "version": 2,
-      "description": "A tool name not seen in the last 30 days executes.",
-      "guide": {
-        "text": "Tracks every tool name seen on `tool_executions`, checked hourly. A tool not seen in the previous 30 days records an info-level change event. A new tool usually comes from a Claude Code update or a configuration change. When the rule is first enabled, it registers the tools of the last 30 days without recording anything.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/tools/{ToolName}\",\"params\":{\"ToolName\":{\"@expr/get\":\"ToolName\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/tools/tool.templates.json#/block/tool_calls_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/tools/tool.templates.json#/block/tool_recent\"}]}}}}}}}\n```\n\nOpen the [tool page](frame:@claude_code/tools/{ToolName}).\n\n**Next steps.** The chart and table show who called the tool and how often it fails.\n\n**Limits.** MCP tools carry their `mcp__<server>__<tool>` name only when `OTEL_LOG_TOOL_DETAILS=1` is set; without it, every MCP call reports as `mcp_tool`. Without it, new MCP tools don't appear. The MCP server first seen rule tracks new servers.",
-        "extend": {
-          "ToolName": {
-            "@expr/get": "instance_key"
-          }
-        }
-      },
-      "enabled": true,
-      "schedule": {
-        "every": "1h"
-      },
-      "execute": {
-        "appears": {
-          "from": "tool_executions",
-          "where": "ToolName != ''",
-          "group_by": "ToolName",
-          "remember": "30d",
-          "alert": {
-            "levels": {
-              "info": "1"
-            }
-          },
-          "attributes": {
-            "subject.type": {
-              "literal": "tool"
-            }
-          }
-        }
-      }
-    },
     "new_mcp_server": {
       "title": "MCP server first seen",
       "description": "An MCP server not seen in the last 30 days connects.",
       "guide": {
-        "text": "Tracks every MCP server name seen on `mcp_connections`, checked hourly. Failed connection attempts count as sightings. A server not seen in the previous 30 days records an info-level change event. When the rule is first enabled, it registers the servers of the last 30 days without recording anything.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/mcp/servers/{McpServerName}\",\"params\":{\"McpServerName\":{\"@expr/get\":\"Server\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/mcp/servers/server.templates.json#/block/mcp_connections_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/mcp/servers/server.templates.json#/block/mcp_server_tools\"}]}}}}}}}\n```\n\nOpen the [server page](frame:@claude_code/mcp/servers/{McpServerName}).\n\n**Next steps.** An MCP server runs code or receives data on the user's behalf, so review where the server comes from. The tools table shows what it offers. Query `mcp_connections` for the server to see `McpServerScope` and `McpTransport`, and whether a plugin provides the server (`IsMcpPlugin`).",
+        "text": "Tracks every MCP server name seen on `mcp_connections`, checked hourly. Failed connection attempts count as sightings. A server not seen in the previous 30 days records a change event. When the rule is first enabled, it registers the servers of the last 30 days without recording anything.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/mcp/servers/{McpServerName}\",\"params\":{\"McpServerName\":{\"@expr/get\":\"Server\"}},\"block\":{\"@block/column\":{\"gap\":\"md\",\"items\":[{\"@block/use_lazy\":\"@frames/@claude_code/mcp/servers/server.templates.json#/block/mcp_connections_ts\"},{\"@block/use_lazy\":\"@frames/@claude_code/mcp/servers/server.templates.json#/block/mcp_server_tools\"}]}}}}}}}\n```\n\nOpen the [server page](frame:@claude_code/mcp/servers/{McpServerName}).\n\n**Next steps.** An MCP server runs code or receives data on the user's behalf, so review where the server comes from. The tools table shows what it offers. Query `mcp_connections` for the server to see `McpServerScope` and `McpTransport`, and whether a plugin provides the server (`IsMcpPlugin`).",
         "extend": {
           "Server": {
             "@expr/get": "instance_key"
@@ -1742,11 +856,6 @@
           "group_by": "Server",
           "observed_route": "@claude_code/mcp/servers/{Server}",
           "remember": "30d",
-          "alert": {
-            "levels": {
-              "info": "1"
-            }
-          },
           "attributes": {
             "subject.type": {
               "literal": "mcp_server"
@@ -1755,39 +864,11 @@
         }
       }
     },
-    "api_error_burst": {
-      "title": "API error burst",
-      "description": "API errors over five minutes, more than 2 by default.",
-      "guide": "Counts `api_errors` rows over each five-minute window. `api_errors` holds both `api_error` and `api_retries_exhausted` events. One alert covers the whole deployment. The pack measured single-digit API errors per week, so a burst stands out.\n\n**Levels.** A warning starts above the `threshold` parameter, 2 by default, and ends at or below it.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/api_errors_series\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/reliability.templates.json#/block/api_errors\"}}}}}}}\n```\n\n**Next steps.** The chart shows the burst by status code, and the API errors table the messages. A 429 status means a rate limit. 5xx and 529 statuses come from the API, so check Anthropic's status page. Requests that exceed the model's context window also fail as API errors; the Context near exhaustion rule warns before that happens.",
-      "enabled": true,
-      "schedule": {
-        "every": "5m",
-        "delay": "1m"
-      },
-      "use": {
-        "ref": "./workflows.templates.json#/workflow/api_error_burst",
-        "params": {}
-      }
-    },
-    "ttft_regression": {
-      "title": "Slow first token",
-      "description": "The p95 time to first token per model over five minutes, over 15 seconds by default with at least 20 requests, sustained for two consecutive runs.",
-      "guide": "Computes `TtftP95`, the 95th percentile of time to first token, per requested model on `llm_request_spans` over each five-minute window. A model is evaluated only when it served at least 20 requests in the window. Time to first token measures latency better than request duration, which grows with the length of the response.\n\n**Levels.** A warning starts after two consecutive runs above the `threshold` parameter, 15,000 ms by default. It ends after the first run at or below it.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"GenAiRequestModel_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"GenAiRequestModel\"}}},\"GenAiRequestModel\":{\"@expr/get\":\"GenAiRequestModel_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/model_ttft\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/reliability.templates.json#/block/ttft\"}}}}}}}\n```\n\n**Next steps.** Compare the model's first-token p95 with the fleet-wide percentiles. A rise on every model at once points to the API; check Anthropic's status page. Longer prompts take longer to process, so check Context per request on the affected sessions too.\n\n**Limits.** The rule requires the traces exporter.",
-      "enabled": true,
-      "schedule": {
-        "every": "5m",
-        "delay": "1m"
-      },
-      "use": {
-        "ref": "./workflows.templates.json#/workflow/ttft_regression",
-        "params": {}
-      }
-    },
     "context_exhaustion": {
       "title": "Context near exhaustion",
-      "description": "The largest input, cache-read, and cache-creation token count of a request per session over five minutes, over 850,000 by default.",
+      "description": "The largest context of a request per session over five minutes, as a share of the model's context window, over 90% by default.",
       "guide": {
-        "text": "Reads `PeakContextTokens` per session on `llm_requests` over each five-minute window: the largest sum of input, cache-read, and cache-creation tokens of a single request. At most 50 sessions are tracked.\n\n**Levels.** A warning starts above the `threshold` parameter, 850,000 tokens by default, which sits below the 1M-token context window.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/sessions/{SessionId}\",\"params\":{\"SessionId\":{\"@expr/get\":\"SessionId\"}},\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/sessions/session.templates.json#/block/usage_trajectory\"}}}}}}\n```\n\nOpen the [session page](frame:@claude_code/sessions/{SessionId}).\n\n**Next steps.** The context chart beside Cumulative cost shows how the session's context grew, and its Per turn view shows the peak of each prompt. Run `/compact` to summarize the conversation, or start a new session with `/clear` for the next task.\n\n**Limits.** The default threshold only applies to models with a 1M-token context window. A model with a smaller window fails or compacts long before 850,000 tokens.",
+        "text": "Reads `PeakContextUsed` per session on `llm_requests` over each five-minute window: the largest sum of input, cache-read, and cache-creation tokens of a single request, divided by the context window of its model. At most 50 sessions are tracked.\n\n**Levels.** A warning starts above the `threshold` parameter, 0.9 by default, which is 90% of the window.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/frame\":{\"route\":\"@claude_code/sessions/{SessionId}\",\"params\":{\"SessionId\":{\"@expr/get\":\"SessionId\"}},\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/sessions/session.templates.json#/block/cost_detail\"}}}}}}\n```\n\nOpen the [session page](frame:@claude_code/sessions/{SessionId}).\n\n**Next steps.** Context per request plots token use across requests and marks the first request after each compaction. Run `/compact` to summarize the conversation, or start a new session with `/clear` for the next task.\n\n**Limits.** Claude Code does not report the window size. `ContextWindowTokens` uses 200,000 tokens for Haiku 4.5 and earlier model generations, and 1,000,000 tokens for the others. A session that limits itself to a smaller window compacts before the rule fires.",
         "extend": {
           "SessionId": {
             "@expr/get": "instance_key"
@@ -1802,18 +883,121 @@
       "use": {
         "ref": "./workflows.templates.json#/workflow/context_exhaustion",
         "params": {}
+      },
+      "version": 2
+    },
+    "new_extension": {
+      "title": "New extension",
+      "description": "A plugin, hook, skill, or agent not seen in the last 30 days is used.",
+      "guide": "Tracks the plugins that load, the hooks that register, the skills that activate, and the sub-agents that complete a run, checked hourly. A name not seen in the previous 30 days records a change event with its kind. When the rule is first enabled, it registers the names of the last 30 days without recording anything.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"ExtensionKind_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"ExtensionKind\"}}},\"ExtensionKind\":{\"@expr/get\":\"ExtensionKind_row.Value\"},\"ExtensionName_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"ExtensionName\"}}},\"ExtensionName\":{\"@expr/get\":\"ExtensionName_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/extension_users\"}}}}}}}\n```\n\n**Next steps.** The table shows who uses the extension. Hooks run shell commands with the user's permissions, and a plugin can add hooks and MCP servers. Confirm that the extension comes from a source you expect.\n\n**Limits.** Without `OTEL_LOG_TOOL_DETAILS`, custom plugin, skill, and agent names collapse to `custom`, so new ones don't appear.",
+      "enabled": true,
+      "schedule": {
+        "every": "1h",
+        "delay": "1m"
+      },
+      "execute": {
+        "appears": {
+          "from": {
+            "@expr/query": {
+              "from": {
+                "@expr/use": "./claude_code.templates.json#/expr/extension_uses"
+              },
+              "select": ["_ts", "ExtensionKind", "ExtensionName"]
+            }
+          },
+          "group_by": ["ExtensionKind", "ExtensionName"],
+          "remember": "30d",
+          "attributes": {
+            "subject.type": {
+              "literal": "agent"
+            }
+          }
+        }
       }
     },
-    "spend_30d_over_budget": {
+    "spend_over_budget": {
       "title": "Spend over budget",
-      "description": "Total spend over the last 30 days, over $4,000 for a warning and $5,000 for a critical alert by default.",
-      "guide": "Sums cost from `cost_usage` over the last 30 days, every hour, for the whole deployment.\n\n**Levels.** A warning starts above the `warning_threshold` parameter ($4,000 by default), and a critical alert starts above the `critical_threshold` parameter ($5,000 by default).\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/spend_series\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/overview.templates.json#/block/cost_by_model\"}}}}}}}\n```\n\n**Next steps.** The charts show the spend over time and by model; the [Usage tab](frame:@claude_code/usage) splits it further by effort, skill, and request class, and the [Work tab](frame:@claude_code/work) ranks people by spend.\n\n**Limits.** The rule ships disabled, because the thresholds depend on the deployment's allowance. Set both parameters and `enabled` in `detectors.workflows.overrides.json`. The sum covers only the days that `otel_metrics_sum` still retains. For subscription users, cost is a list-price estimate.",
+      "description": "Forecast spend for the calendar month against a monthly budget, $5,000 by default.",
+      "guide": "Adds the cost from `cost_usage` since the start of the calendar month (UTC) to a forecast for the rest of the month. The forecast uses the average daily cost of the last seven days. The value is this total divided by the `monthly_budget` parameter.\n\n**Levels.** A warning starts when the forecast exceeds the budget. A critical alert starts when the forecast exceeds 1.25 times the budget.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/guides.templates.json#/block/spend_series\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{},\"@block/frame\":{\"route\":\"@claude_code\",\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/overview.templates.json#/block/cost_by_model\"}}}}}}}\n```\n\n**Next steps.** \"Why cost changed\" on the [Overview](frame:@claude_code/overview) separates more turns from more expensive turns. The [Cost tab](frame:@claude_code/cost) lists the most expensive turns.\n\n**Limits.** The rule ships disabled, because the budget depends on the deployment. Set `monthly_budget` and `enabled` in `detectors.workflows.overrides.json`. The sum covers only the days that `otel_metrics_sum` still retains. Cost is an estimate from list prices.",
       "enabled": false,
       "schedule": {
         "every": "1h"
       },
       "use": {
-        "ref": "./workflows.templates.json#/workflow/spend_30d_over_budget",
+        "ref": "./workflows.templates.json#/workflow/spend_over_budget",
+        "params": {}
+      }
+    },
+    "context_overhead": {
+      "title": "Context overhead",
+      "description": "The median context that an installation's sessions start with over seven days, over 50,000 tokens with at least $5 of cache reads.",
+      "guide": "Reads the first main request of each session over the last seven days, once a day. Its context holds the system prompt, the tool definitions, `CLAUDE.md` files, and the first prompt. Claude Code sends this context again with every later request, mostly as cache reads. The rule multiplies the median starting context by the cache-read price of each main request. An installation above 50,000 tokens and $5 records an info-level recommendation. At most 20 installations are tracked.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"OverheadEmail_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"OverheadEmail\"}}},\"OverheadEmail\":{\"@expr/get\":\"OverheadEmail_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code/users/{UserEmail}\",\"params\":{\"UserEmail\":{\"@expr/get\":\"OverheadEmail\"}},\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/cost.templates.json#/block/starting_context\"}}}}}}}\n```\n\n**Next steps.** Disable MCP servers that the Unused MCP server rule lists, shorten `CLAUDE.md` files, and remove plugins that are not used. `/context` in Claude Code shows what fills the context of a session.\n\n**Limits.** Part of the starting context is Claude Code's own system prompt and tools, which the user cannot remove. The cost is the whole starting context, not the possible saving.",
+      "enabled": true,
+      "schedule": {
+        "every": "1d",
+        "window": "7d",
+        "delay": "1m"
+      },
+      "execute": {
+        "threshold": {
+          "from": {
+            "@expr/query": {
+              "from": {
+                "@expr/use": "./claude_code.templates.json#/expr/conversation_requests"
+              },
+              "where": "RequestClass = 'main' AND InstallationId != ''",
+              "select": [
+                "InstallationId",
+                {
+                  "as": {
+                    "OverheadEmail": "anyIf(UserEmail, UserEmail != '')",
+                    "StartTokens": "toFloat64(quantileExactIf(0.5)(PromptTokens, CacheOutcome = 'first'))",
+                    "OverheadUsd": "StartTokens * sum(coalesce(InputTokenPrice, 0) * CacheReadPriceRatio)"
+                  }
+                }
+              ],
+              "group_by": "InstallationId"
+            }
+          },
+          "group_by": ["InstallationId", "OverheadEmail"],
+          "value": "any(StartTokens)",
+          "require": "any(OverheadUsd) >= 5",
+          "alert": {
+            "levels": {
+              "info": {
+                "above": 50000
+              }
+            },
+            "limit": 20
+          },
+          "recommend": {
+            "title": {
+              "literal": "Reduce the starting context"
+            },
+            "body": {
+              "sql": "concat('Sessions start with ', toString(round(any(StartTokens) / 1000)), 'K tokens of context. Sending it again cost about $', toString(round(any(OverheadUsd), 2)), ' over 7 days.')"
+            }
+          },
+          "resource_attributes": {
+            "user.id": {
+              "sql": "InstallationId"
+            }
+          }
+        }
+      }
+    },
+    "cache_miss_cost": {
+      "title": "Cache miss cost",
+      "description": "The extra cost of a user's cache misses over the last 24 hours, over $10 by default with at least three misses.",
+      "guide": "Adds the extra cost of each user's cache misses over the last 24 hours, checked hourly. A cache miss is a request that sends context again because the prompt cache no longer holds it. The extra cost is the difference between writing those tokens to the cache and reading them. A rebuild after a compaction does not count. At most 20 users are tracked.\n\n**Levels.** A warning starts above the `threshold` parameter, $10 by default, when the user had at least three misses.\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"UserEmail_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"UserEmail\"}}},\"UserEmail\":{\"@expr/get\":\"UserEmail_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code/users/{UserEmail}\",\"params\":{\"UserEmail\":{\"@expr/get\":\"UserEmail\"}},\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/cost.templates.json#/block/cache_misses\"}}}}}}}\n```\n\n```block\n{\"@block/case\":{\"lookup\":{\"from\":{\"@expr/get\":\"instance_key\"},\"null\":{\"@block/fragment\":null},\"default\":{\"@block/context\":{\"extend\":{\"UserEmail_row\":{\"@expr/use_lazy\":{\"ref\":\"@frames/@core/detections.templates.json#/expr/detection_group\",\"params\":{\"name\":\"UserEmail\"}}},\"UserEmail\":{\"@expr/get\":\"UserEmail_row.Value\"}},\"@block/frame\":{\"route\":\"@claude_code/users/{UserEmail}\",\"params\":{\"UserEmail\":{\"@expr/get\":\"UserEmail\"}},\"block\":{\"@block/use_lazy\":\"@frames/@claude_code/tabs/cost.templates.json#/block/expensive_turns\"}}}}}}}\n```\n\n**Next steps.** The first table groups the misses by cause. For a session that was idle for more than an hour, start a new session or run `/compact` before the break. Sub-agents use a cache that expires after five minutes, so they lose it when one tool call takes longer. Change the model at the start of a session and not in the middle.\n\n**Limits.** For subscription users, cost is an estimate from list prices.",
+      "enabled": true,
+      "schedule": {
+        "every": "1h",
+        "window": "24h",
+        "delay": "1m"
+      },
+      "use": {
+        "ref": "./workflows.templates.json#/workflow/cache_miss_cost",
         "params": {}
       }
     }

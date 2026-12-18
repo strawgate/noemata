@@ -1,12 +1,14 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fromExternalVariant } from '@noemata/std/variant.ts';
+import { collectsProfiles } from '@noemata/project-config/collect/collect_config.ts';
 import type { Project } from '@noemata/project-config/project_config.ts';
 import type { ProjectPaths } from '../../project/project_paths.ts';
 import { ServiceUnsupportedError, type ServiceStart } from '../service_start.ts';
 import { COLLECTOR_INSTANCE_ENV, getCollectorInstanceId } from './collector_instance.ts';
 import { DEFAULT_COLLECTOR_VERSION } from './defaults.ts';
 import { ensureCollectorInstalled } from './install.ts';
+import { assertCollectorExportsProfiles, PROFILES_FEATURE_GATE } from './profiles_signal.ts';
 
 /**
  * Build the argv to launch the OTel Collector with our managed
@@ -39,13 +41,19 @@ export async function buildCollectorStart(
     'version' in variant.value
       ? (variant.value.version ?? DEFAULT_COLLECTOR_VERSION)
       : DEFAULT_COLLECTOR_VERSION;
-  const binary = await ensureCollectorInstalled(version, paths.versionsLock);
+  const installed = await ensureCollectorInstalled(version, paths.versionsLock);
+  const profiles = collectsProfiles(project.config.collect);
+  if (profiles) {
+    // `latest` can resolve to an older version recorded in the lock file.
+    assertCollectorExportsProfiles(installed.version);
+  }
   const overrideFiles = await listOverrides(paths.collector.overridesDir);
 
   const command = [
-    binary,
+    installed.binary,
     `--config=${paths.collector.configFile}`,
     ...overrideFiles.map((f) => `--config=${f}`),
+    ...(profiles ? [PROFILES_FEATURE_GATE] : []),
   ];
 
   // Read by the generated config's `service.telemetry.resource` (self-telemetry

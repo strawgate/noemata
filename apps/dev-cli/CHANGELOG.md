@@ -1,5 +1,11 @@
 # @noemata/dev-cli
 
+## 1.0.6
+
+### Patch Changes
+
+- @noemata/integration-sdk@0.4.0
+
 ## 1.0.5
 
 ### Patch Changes

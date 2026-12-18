@@ -1,5 +1,11 @@
 # @noemata/integration-docker
 
+## 0.4.0
+
+### Minor Changes
+
+- 442ab24: `@noemata/integration-docker@0.4.0` is compatible with `noemata` `0.4.x`. Its frames and collector configuration are the same as in `0.3.0`.
+
 ## 0.3.0
 
 ### Minor Changes

@@ -52,10 +52,12 @@ or "switched approach to Z"). Re-assess the full change on every review pass.
   `next-minor` with `gh pr edit <number> --add-label <label>`. Use `patch` when
   the change also belongs in the next patch release: its changesets are `patch`
   or absent, and it does not depend on a change the latest release lacks.
-  `pnpm release:backport` cherry-picks `patch` PRs onto the release branch. A PR
-  with a `minor` changeset, a migration, or a schema-version change is
+  `pnpm release:backport` cherry-picks `patch` PRs onto the latest release
+  branch. Add `patch-<major>.<minor>` beside `patch` when the change also
+  belongs in the next patch release of the earlier supported minor release.
+  A PR with a `minor` changeset, a migration, or a schema-version change is
   `next-minor`. The pre-push guard requires exactly one release label on every
-  open PR against `main`.
+  open PR against `main`, and `patch` beside every `patch-<major>.<minor>`.
 - **Migration label.** If the PR adds a migration script, apply the `migration`
   label with `gh pr edit <number> --add-label migration`.
 - **ClickHouse / SQL & the `noemata-clickhouse` skill.** For any non-mundane
@@ -144,3 +146,6 @@ and stamp again — re-invoke this skill only when the checklist is no longer in
 context. The marker keeps the 50 most recent stamps. For a stack, confirm every
 branch against the gates and stamp each tip with
 `pnpm gates:mark --stack <bottom branch> … <top branch>`.
+
+`pnpm release:backport`, `pnpm release:prepare`, and `pnpm release:forward-port`
+stamp the commits they push themselves; skip this skill for those pushes.

@@ -3,11 +3,15 @@
     "imports": {
       "@codex/views/logs": {
         "tables": [
+          "native_events",
+          "threads",
           "transcripts",
+          "session_meta",
           "turn_contexts",
           "task_events",
+          "response_records",
           "token_updates",
-          "command_executions",
+          "compactions",
           "app_logs",
           "k8s_events"
         ]

@@ -19,7 +19,7 @@
                       "id": "threads_activity",
                       "from": {
                         "@expr/timeseries_query": {
-                          "from": "transcripts",
+                          "from": "threads",
                           "select": ["ActiveThreadCount"]
                         }
                       },
@@ -30,7 +30,7 @@
                         }
                       },
                       "title": "Active threads",
-                      "description": "Distinct threads with transcript activity in each time bucket."
+                      "description": "Distinct threads with a prompt, response, or transcript record in each time bucket."
                     }
                   }
                 },

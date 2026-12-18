@@ -31,6 +31,11 @@ export interface DeploymentCollectSettings {
      */
     default_retention?: string;
   };
+  /**
+   * The optional signals that the project config sets to `true` in
+   * `collect.signals`. Absent when it sets none.
+   */
+  signals?: { profiles: true };
 }
 
 /**

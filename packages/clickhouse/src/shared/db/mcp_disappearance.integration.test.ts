@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { unavailableHTTPService } from '@noemata/frames/shared/effects/http_service.ts';
 import { unavailableAgentSessionService } from '@noemata/frames/shared/effects/agent_session_service.ts';
@@ -30,21 +29,90 @@ import { CLICKHOUSE_TEST_VIEW_DIALECT } from '../testing/clickhouse_test_view_di
 import { createClickHouseDBEngine } from './create_clickhouse_db_runtime.ts';
 import { NO_RESOURCE_LEDGER } from './resources/resource_ledger_store.ts';
 
-const detectors = JSON.parse(
-  readFileSync(
-    new URL(
-      '../../../../../packages/integrations/claude_code/frames/detectors.workflows.json',
-      import.meta.url,
-    ),
-    'utf8',
-  ),
-) as {
-  workflows: { mcp_server_gone: { execute: WorkflowDefinition['execute'] } };
+/** Records an MCP server as gone after it has no connection for seven days. */
+const execute: WorkflowDefinition['execute'] = {
+  steps: [
+    {
+      '@expr/query': {
+        sql: "SELECT InstallationId, McpServerName AS Server, toJSONString(groupUniqArray(10)(SessionId)) AS SessionIds, toFloat64(toUnixTimestamp64Milli(max(Timestamp))) AS LastSeenAt FROM mcp_connections WHERE InstallationId != '' AND McpServerName != '' AND SessionId != '' AND McpConnectionStatus = 'connected' GROUP BY InstallationId, Server",
+      },
+    },
+    {
+      '@expr/query': {
+        as: 'c',
+        full_join: {
+          from: {
+            '@expr/workflow_state': {
+              key: 'mcp_presence',
+              defaults: {
+                '@expr/query': {
+                  sql: "SELECT InstallationId, McpServerName AS Server, toJSONString(groupUniqArray(10)(SessionId)) AS SessionIds, toFloat64(toUnixTimestamp64Milli(max(Timestamp))) AS LastSeenAt, toUInt8(0) AS Gone FROM mcp_connections WHERE InstallationId != '' AND McpServerName != '' AND SessionId != '' AND McpConnectionStatus = 'connected' GROUP BY InstallationId, Server",
+                  timerange: { transform: { window: { value: 30, unit: 'days' } } },
+                },
+              },
+            },
+          },
+          as: 'p',
+          on: 'c.InstallationId = p.InstallationId AND c.Server = p.Server',
+        },
+        select: {
+          as: {
+            InstallationId: 'coalesce(c.InstallationId, p.InstallationId)',
+            Server: 'coalesce(c.Server, p.Server)',
+            SessionIds:
+              "toJSONString(arraySlice(arrayDistinct(arrayConcat(JSONExtract(coalesce(p.SessionIds, '[]'), 'Array(String)'), JSONExtract(coalesce(c.SessionIds, '[]'), 'Array(String)'))), 1, 10))",
+            LastSeenAt: 'greatest(c.LastSeenAt, p.LastSeenAt)',
+            WasGone: 'coalesce(p.Gone, 0)',
+          },
+        },
+        settings: { clickhouse: { join_use_nulls: 1 } },
+      },
+    },
+    {
+      '@expr/query': {
+        select: [
+          '*',
+          {
+            as: {
+              Gone: "toUInt8(length(JSONExtract(coalesce(SessionIds, '[]'), 'Array(String)')) >= 10 AND _time_end - LastSeenAt >= 604800000)",
+            },
+          },
+        ],
+        where: 'LastSeenAt > _time_end - 2592000000',
+      },
+    },
+    { '@expr/set_workflow_state': 'mcp_presence' },
+    { '@expr/filter': { where: 'Gone == 1 && WasGone == 0' } },
+    {
+      '@expr/emit': {
+        log: {
+          event_name: 'noemata.extract',
+          severity: 'info',
+          body: {
+            handlebars:
+              'MCP server {{Server}} has had no connection for seven days after at least ten sessions on installation {{InstallationId}}.',
+          },
+          attributes: {
+            'mcp_server.event': { literal: 'disappeared' },
+            'mcp_server.property': { literal: 'InstallationId/Server' },
+            'mcp_server.instance': { sql: "concat(InstallationId, '/', Server)" },
+            'mcp_server.installation_id': { sql: 'InstallationId' },
+            'mcp_server.name': { sql: 'Server' },
+            'mcp_server.last_seen': {
+              sql: "concat(substring(formatDateTime(fromUnixTimestamp64Milli(toInt64(LastSeenAt), 'UTC'), '%Y-%m-%dT%H:%i:%S.%f', 'UTC'), 1, 23), 'Z')",
+            },
+            'subject.type': { literal: 'mcp_server' },
+            'subject.user.id': { sql: 'InstallationId' },
+          },
+        },
+      },
+    },
+  ],
 };
 
 const DAY = 86_400_000;
 const origin = Date.parse('2026-01-01T00:00:00Z');
-const ref = '@frames/@claude_code/detectors.workflows.json#mcp_server_gone';
+const ref = '@frames/mcp.workflows.json#mcp_server_gone';
 
 it('retains ten-session eligibility through absence, return, and thirty-day forgetting', async ({
   onTestFinished,
@@ -117,7 +185,7 @@ it('retains ten-session eligibility through absence, return, and thirty-day forg
           enabled: true,
           title: 'MCP disappearance',
           schedule: { every: '1h' },
-          execute: detectors.workflows.mcp_server_gone.execute,
+          execute,
         },
         { ref, contextDocuments: [] },
         TEST_NODE_HOST,

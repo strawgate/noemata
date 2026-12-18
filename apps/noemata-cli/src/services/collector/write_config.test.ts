@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import yaml from 'yaml';
+import type { ProjectCollectSignalsConfig } from '@noemata/project-config/collect/collect_config.ts';
 import type { ProjectConfig } from '@noemata/project-config/project_config.ts';
 import type { ProjectClickHouseConfig } from '@noemata/project-config/db/db_clickhouse_config.ts';
 import type * as LoadIntegrations from '../../integrations/load_integrations.ts';
@@ -176,6 +177,47 @@ describe('writeCollectorConfig', () => {
       noemata: await createSchema({ collector, schema: { noemata: {} } }),
       collector: await createSchema({ collector, schema: { collector: {} } }),
     }).toEqual({ unset: false, noemata: false, collector: true });
+  });
+
+  it('adds a profiles pipeline only when the project collects profiles', async () => {
+    const pipelinesOf = async (signals: ProjectCollectSignalsConfig | undefined) => {
+      await writeCollectorConfig(
+        paths,
+        { collect: { collector: { binary: {} }, ...(signals === undefined ? {} : { signals }) } },
+        baseDB,
+        0,
+      );
+      return (await read()).service.pipelines;
+    };
+    const [unset, off, on] = [
+      await pipelinesOf(undefined),
+      await pipelinesOf({ profiles: false }),
+      await pipelinesOf({ profiles: true }),
+    ];
+    expect({ unset: unset.profiles, off: off.profiles, on: on.profiles }).toEqual({
+      unset: undefined,
+      off: undefined,
+      on: {
+        receivers: ['otlp'],
+        processors: ['memory_limiter', 'resource_detection'],
+        exporters: ['clickhouse'],
+      },
+    });
+  });
+
+  it('refuses to collect profiles with a collector older than 0.156.0', async () => {
+    const write = (version: string) =>
+      writeCollectorConfig(
+        paths,
+        { collect: { collector: { binary: { version } }, signals: { profiles: true } } },
+        baseDB,
+        0,
+      );
+    await expect(write('0.155.0')).rejects.toThrow(
+      'collect.collector.binary.version: Collector 0.155.0 cannot export profiles to ClickHouse.',
+    );
+    await expect(write('0.156.0')).resolves.toBeUndefined();
+    await expect(write('latest')).resolves.toBeUndefined();
   });
 
   it('exports into the collector database, or else the database the app reads', async () => {

@@ -2,10 +2,10 @@
   "view": {
     "imports": {
       "@claude_code/views/logs": {
-        "tables": ["events", "transcripts", "hook_executions", "logs", "app_logs", "k8s_events"]
+        "tables": ["events", "llm_requests", "request_events", "logs", "app_logs", "k8s_events"]
       },
       "@claude_code/views/metrics": {
-        "tables": ["metrics_sum"]
+        "tables": ["cost_usage", "metrics_sum"]
       },
       "@claude_code/views/spans": {
         "tables": [

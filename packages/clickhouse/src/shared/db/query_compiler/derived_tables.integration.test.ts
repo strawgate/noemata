@@ -21,17 +21,7 @@ function parsed(query: Query): QueryNode {
   return clickhouseDialect.parseOrThrow(q.uncached, fragment.sql, fragment.parameters);
 }
 
-/**
- * End-to-end proof that a **derived** view table — one whose authored `table`
- * names a sibling alias — compiles to SQL a real ClickHouse accepts and filters
- * correctly. `resolveDerivedContributions` flattens the chain into a single
- * binding, so what matters here is that the accumulated WHERE and the inherited
- * scalars land on the physical root and still survive the compiler's
- * fuse/collapse paths.
- *
- * Driven through `resolveViewNode` (not a hand-built `ParameterizedViewNode`) because the
- * flattening under test lives there.
- */
+/** Resolve the authored view so the test exercises inherited filters and row scalars. */
 describe('derived view tables (ClickHouse integration)', () => {
   let client: ClickHouseClientLike;
   let logsTable = '';
@@ -132,16 +122,13 @@ describe('derived view tables (ClickHouse integration)', () => {
     expect(Number(rows[0].c)).toBe(1);
   });
 
-  it('fuses a passthrough `SELECT *` over a derived alias, projecting inherited scalars', async () => {
-    // The FUSE path replaces the query with the flattened projection, so both
-    // the inherited `Upper` and the alias's own `Tagged` must resolve against
-    // the physical root.
+  it('projects inherited scalars through a star over a derived alias', async () => {
     const rows = await runCompiled('SELECT * FROM api_requests');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ Body: 'a', Upper: 'A', Tagged: '#a' });
   });
 
-  it('collapses a structured query over a derived alias and resolves an inherited scalar', async () => {
+  it('resolves an inherited scalar in a structured query over a derived alias', async () => {
     const rows = await runCompiledNode(
       structuredQueryToNode({
         select: ['Upper'],

@@ -59,18 +59,19 @@ effect without it.
 `integrations.external_edits` on, which setup asks about once. Beyond
 the enable/exporter/endpoint basics, this integration also sets:
 
-| Variable                              | Default set | Why                                                                   |
-| ------------------------------------- | ----------- | --------------------------------------------------------------------- |
-| `OTEL_METRICS_INCLUDE_VERSION=1`      | always      | Segment metrics by CLI `app.version` (off upstream).                  |
-| `OTEL_METRICS_INCLUDE_ENTRYPOINT=1`   | always      | Segment metrics by launch surface `app.entrypoint` (off upstream).    |
-| `CLAUDE_CODE_PROPAGATE_TRACEPARENT=1` | always      | Propagate `traceparent` through a custom `ANTHROPIC_BASE_URL` proxy.  |
-| `OTEL_LOG_USER_PROMPTS`               | `1`         | Prompt text onto the stream (else `<REDACTED>`). `0` under redaction. |
-| `OTEL_LOG_TOOL_DETAILS=1`             | always      | Tool params/input onto tool events + span attributes.                 |
-| `OTEL_LOG_TOOL_CONTENT`               | `1` †       | Tool input/output content in span events. `0` under redaction.        |
-| `ENABLE_BETA_TRACING_DETAILED=1`      | always †    | The `claude_code.hook` span + prompt/response detail — see below.     |
-| `BETA_TRACING_ENDPOINT=<collector>`   | always †    | Required companion; the flag alone is inert.                          |
-| `OTEL_LOG_ASSISTANT_RESPONSES=0`      | redaction   | Tri-state upstream; unset it follows `OTEL_LOG_USER_PROMPTS`.         |
-| `OTEL_LOG_RAW_API_BODIES=0`           | redaction   | Raw API bodies, which can be written straight to disk.                |
+| Variable                              | Default set | Why                                                                                 |
+| ------------------------------------- | ----------- | ----------------------------------------------------------------------------------- |
+| `OTEL_METRICS_INCLUDE_VERSION=1`      | always      | Segment metrics by CLI `app.version` (off upstream).                                |
+| `OTEL_METRICS_INCLUDE_ENTRYPOINT=1`   | always      | Segment metrics by launch surface `app.entrypoint` (off upstream).                  |
+| `OTEL_METRICS_INCLUDE_REPOSITORY=1`   | always      | Add the Git repository to metrics and events (off upstream; Claude Code ≥ 2.1.269). |
+| `CLAUDE_CODE_PROPAGATE_TRACEPARENT=1` | always      | Propagate `traceparent` through a custom `ANTHROPIC_BASE_URL` proxy.                |
+| `OTEL_LOG_USER_PROMPTS`               | `1`         | Prompt text onto the stream (else `<REDACTED>`). `0` under redaction.               |
+| `OTEL_LOG_TOOL_DETAILS=1`             | always      | Tool params/input onto tool events + span attributes.                               |
+| `OTEL_LOG_TOOL_CONTENT`               | `1` †       | Tool input/output content in span events. `0` under redaction.                      |
+| `ENABLE_BETA_TRACING_DETAILED=1`      | always †    | The `claude_code.hook` span + prompt/response detail — see below.                   |
+| `BETA_TRACING_ENDPOINT=<collector>`   | always †    | Required companion; the flag alone is inert.                                        |
+| `OTEL_LOG_ASSISTANT_RESPONSES=0`      | redaction   | Tri-state upstream; unset it follows `OTEL_LOG_USER_PROMPTS`.                       |
+| `OTEL_LOG_RAW_API_BODIES=0`           | redaction   | Raw API bodies, which can be written straight to disk.                              |
 
 ## Redaction
 
@@ -126,7 +127,10 @@ attribute is one somebody put on the list in `redact_content.ts`.
 The record's non-attribute content is cleared explicitly alongside it: the
 transcript's raw JSONL `Body`, the event body, and the span status message. The
 `message` blob's `role`, `stop_reason`, `id` and `usage.*` are lifted to flat
-attributes before it goes. A new Claude Code release can therefore only ever
+attributes before it goes. The MCP server and tool names are lifted out of
+`tool_parameters`, and `tool_input` is replaced by `tool_input_hash`, a SHA-256
+of the session ID and the input. Anyone who can read the stored rows can check a
+guessed input against the hash. A new Claude Code release can therefore only ever
 cost a dashboard column — never leak content. That is the trade the exact list
 makes: new metadata is invisible until the list learns it. How the lists are
 kept current — the classification rule, the sweep that enumerates new keys, and

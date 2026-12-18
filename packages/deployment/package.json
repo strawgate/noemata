@@ -1,7 +1,7 @@
 {
   "name": "@noemata/deployment",
   "private": true,
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Deployment storage, DB channels, identity and shared resource lifetimes",
   "license": "Apache-2.0",
   "type": "module",

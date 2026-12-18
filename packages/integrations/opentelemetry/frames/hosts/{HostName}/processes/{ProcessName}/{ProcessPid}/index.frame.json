@@ -11,7 +11,24 @@
   "view": {
     "imports": {
       "@opentelemetry/views/hosts": {
-        "tables": ["hostmetrics", "hostmetrics_gauges", "host_processes", "metrics_sum"]
+        "tables": {
+          "hostmetrics": {},
+          "hostmetrics_gauges": {},
+          "host_processes": {},
+          "metrics_sum": {},
+          "all_host_processes": {
+            "from": "host_processes",
+            "disable_auto_scope": true
+          }
+        }
+      },
+      "@opentelemetry/views/profiles": {
+        "tables": {
+          "profiles": {
+            "disable_auto_scope": true
+          }
+        },
+        "where": "HostName = {HostName:String} AND ProcessPid = {ProcessPid:String}"
       }
     },
     "tables": {}

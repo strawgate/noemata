@@ -13,12 +13,14 @@ import {
 import { backportProblems } from './backport_plan.mts';
 import { ReleaseError } from './release_errors.mts';
 import { capture, run, succeeds } from './release_exec.mts';
+import { stampReleaseCommit } from './release_gates.mts';
 import { publishCommand, releasePullRequestBody } from './release_pull_request.mts';
 import {
   fetchReleaseRefs,
+  latestBranch,
   outstandingForwardPort,
-  patchBranch,
   readBackportPlan,
+  supportedBranches,
 } from './release_state.mts';
 import { RELEASE_BRANCH } from './snapshot_version.mts';
 
@@ -32,10 +34,11 @@ import { RELEASE_BRANCH } from './snapshot_version.mts';
  * result on `version-packages/<release>` and opens a pull request against
  * `<base>`.
  *
- * `<base>` is `main` for a minor release and `release/<major>.<minor>` for a
- * patch release. The script refuses a patch release while a `patch` pull
- * request is missing from the release branch (`pnpm release:backport`), and
- * any release while `main` lacks the last patch release (`pnpm
+ * `<base>` is `main` for a minor release and the `release/<major>.<minor>`
+ * branch of one of the two latest minor releases for a patch release. The
+ * script refuses a patch release while a pull request selected for the release
+ * branch is missing from it (`pnpm release:backport`), and any release while
+ * `main` lacks the last patch release of the latest minor release (`pnpm
  * release:forward-port`).
  *
  * Usage: `pnpm release:prepare [--base <branch>] [--no-push]` (`--base`
@@ -101,15 +104,17 @@ function prepare(): void {
     throw new ReleaseError(`The working tree has changes. Commit or remove them first:\n${status}`);
   }
   fetchReleaseRefs(rootDir);
-  const patches = patchBranch(rootDir);
+  const supported = supportedBranches(rootDir);
+  const latest = latestBranch(rootDir);
+  const receivesPatches = RELEASE_BRANCH.test(base) && supported.includes(base);
   const blockers = [
-    ...(RELEASE_BRANCH.test(base) && base !== patches
-      ? [`Only \`${patches}\`, the branch of the latest minor release, receives patches.`]
+    ...(RELEASE_BRANCH.test(base) && !receivesPatches
+      ? [
+          `\`${base}\` receives no patches. Only ${supported.map((branch) => `\`${branch}\``).join(' and ')} do.`,
+        ]
       : []),
-    ...(RELEASE_BRANCH.test(base) && base === patches
-      ? backportProblems(base, readBackportPlan(rootDir, base))
-      : []),
-    ...(patches === undefined ? [] : [outstandingForwardPort(rootDir, patches)]).flatMap(
+    ...(receivesPatches ? backportProblems(base, readBackportPlan(rootDir, base)) : []),
+    ...(latest === undefined ? [] : [outstandingForwardPort(rootDir, latest)]).flatMap(
       (outstanding) =>
         outstanding === undefined
           ? []
@@ -184,6 +189,7 @@ function prepare(): void {
     }),
   );
   try {
+    stampReleaseCommit(here);
     // The gate compares the branch with the branch it targets.
     run('git', ['push', '--set-upstream', 'origin', branch], {
       ...here,

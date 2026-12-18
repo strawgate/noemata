@@ -65,4 +65,25 @@ export const chartColors = {
     hit: { value: '{colors.chart.success}' },
     memory: { value: '#8b5cf6' },
   },
+  /**
+   * Profile frame types. The hues sit 24 degrees apart at one lightness, so no
+   * runtime reads as more important than another; `unsymbolized` takes the red.
+   */
+  profile_frame_type: {
+    kernel: { value: { base: '#7da8e8', _dark: '#416baa' } },
+    native: { value: { base: '#7de8d3', _dark: '#41aa95' } },
+    go: { value: { base: '#7dd3e8', _dark: '#4195aa' } },
+    rust: { value: { base: '#e8a87d', _dark: '#aa6b41' } },
+    cuda: { value: { base: '#a8e87d', _dark: '#6baa41' } },
+    jvm: { value: { base: '#7de87d', _dark: '#41aa41' } },
+    dotnet: { value: { base: '#7d7de8', _dark: '#4141aa' } },
+    cpython: { value: { base: '#e8d37d', _dark: '#aa9541' } },
+    v8js: { value: { base: '#d3e87d', _dark: '#95aa41' } },
+    php: { value: { base: '#d37de8', _dark: '#9541aa' } },
+    ruby: { value: { base: '#e87da8', _dark: '#aa416b' } },
+    perl: { value: { base: '#e87dd3', _dark: '#aa4195' } },
+    beam: { value: { base: '#a87de8', _dark: '#6b41aa' } },
+    luajit: { value: { base: '#7de8a8', _dark: '#41aa6b' } },
+    unsymbolized: { value: { base: '#e87d7d', _dark: '#aa4141' } },
+  },
 };

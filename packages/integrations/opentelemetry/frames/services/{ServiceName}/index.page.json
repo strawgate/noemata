@@ -46,6 +46,13 @@
         "title": "Infrastructure",
         "@block/use": "@frames/@opentelemetry/services/{ServiceName}/backend.templates.json#/block/backend_infrastructure"
       },
+      "profile": {
+        "title": "Profile",
+        "@block/use": {
+          "ref": "@frames/@opentelemetry/tabs/profile.templates.json#/block/body",
+          "params": { "frame_link": "none" }
+        }
+      },
       "pages": {
         "title": "Pages",
         "@block/use": "@frames/@opentelemetry/services/{ServiceName}/browser.templates.json#/block/browser_pages"
@@ -185,7 +192,8 @@
                           "reliability",
                           "traces",
                           "logs",
-                          "infrastructure"
+                          "infrastructure",
+                          "profile"
                         ]
                       }
                     },
@@ -202,7 +210,9 @@
                       }
                     },
                     "metrics_only": {
-                      "@block/tabs": { "children": ["overview", "logs", "infrastructure"] }
+                      "@block/tabs": {
+                        "children": ["overview", "logs", "infrastructure", "profile"]
+                      }
                     }
                   }
                 }

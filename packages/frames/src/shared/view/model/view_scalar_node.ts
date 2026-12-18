@@ -3,7 +3,11 @@ import type { Format } from '@noemata/format/format.ts';
 import type { ViewMeasureNode } from '@noemata/frames-schema/view/measure/measure_node.ts';
 import type { ViewScalarDefinition } from '@noemata/frames-schema/view/view_definition.ts';
 import { holdsPlaceholder } from '@noemata/sql/compile/placeholder_values.ts';
-import { PreparedTableScalars, type TableScalar } from '@noemata/sql/compile/table_scalars.ts';
+import {
+  PreparedScalar,
+  PreparedTableScalars,
+  type TableScalar,
+} from '@noemata/sql/compile/table_scalars.ts';
 import type { QueryDialect } from '@noemata/sql/query_dialect.ts';
 import type { QueryExpressionNode, QueryBuilder } from '@noemata/sql/query_node.ts';
 import { QueryNodeBase } from '@noemata/sql/query_node_base.ts';
@@ -79,13 +83,17 @@ export abstract class ViewScalarNodeBase<B extends ViewScalarPresentation> exten
 
 /** See {@link ViewExpressionScalarBody}. */
 export class ViewExpressionScalarNode extends ViewScalarNodeBase<ViewExpressionScalarBody> {
-  /** Passes the body and the kept input to `mark`. */
   override markInterned(mark: InternedMark): void {
     mark.value(this.body);
-    mark.value(this.#input);
+    if (this.#prepared === undefined) {
+      mark.value(this.#input);
+    } else {
+      mark.holder(this.#prepared);
+    }
   }
 
   #input: TableScalar | undefined;
+  #prepared: PreparedScalar | undefined;
   #holdsPlaceholder: boolean | undefined;
 
   get expression(): QueryExpressionNode {
@@ -147,6 +155,16 @@ export class ViewExpressionScalarNode extends ViewScalarNodeBase<ViewExpressionS
     return this.#input;
   }
 
+  /** Keeps one analysis for this node's dialect. Each table resolves the names independently. */
+  prepare(dialect: QueryDialect): PreparedScalar {
+    const own = dialect === this.dialect;
+    this.recordCall('prepare', own && this.#prepared !== undefined);
+    if (!own) {
+      return new PreparedScalar(this.input, dialect);
+    }
+    return (this.#prepared ??= new PreparedScalar(this.input, dialect));
+  }
+
   /**
    * Whether the expression holds a bound parameter or a placeholder, which a
    * binding of values rewrites.
@@ -202,11 +220,11 @@ export function prepareScalars(
   dialect: QueryDialect,
   extended: PreparedTableScalars | undefined,
 ): PreparedTableScalars {
-  const inputs = new Map<string, TableScalar>();
+  const definitions = new Map<string, PreparedScalar>();
   scalars.forEach((scalar, name) => {
-    inputs.set(name, scalar.input);
+    definitions.set(name, scalar.prepare(dialect));
   });
-  return new PreparedTableScalars(build, table, inputs, dialect, extended);
+  return new PreparedTableScalars(build, table, definitions, dialect, extended);
 }
 
 /** The names of the scalars of `scalars` that hold a placeholder. */

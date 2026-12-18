@@ -7,17 +7,22 @@ import { backportMarker } from './backport_plan.mts';
 import { ReleaseError } from './release_errors.mts';
 import { capture, run, succeeds } from './release_exec.mts';
 import type { MergedPullRequest } from './release_github.mts';
+import { stampReleaseCommit } from './release_gates.mts';
 import { RELEASE_LABELS } from './release_labels.mts';
 import { fetchReleaseRefs, readBackportPlan, resolvePatchBranch } from './release_state.mts';
 
 /**
- * Cherry-picks the commits of `patch` pull requests merged into `main` onto
- * `backport/<release branch>-<release branch tip>` in merge order, then opens
- * one backport pull request or adds the picks to the open one.
+ * Cherry-picks eligible pull requests merged into `main`, in merge order, onto
+ * `backport/<release branch>-<release branch tip>`. Then opens a backport pull
+ * request or adds the commits to the open one. The latest release branch takes
+ * `patch` pull requests. The earlier supported branch takes `patch` pull
+ * requests merged before the latest branch was cut, and
+ * `patch-<major>.<minor>` pull requests merged after.
  *
  * Picks run in a worktree under the system's temporary directory because the
  * release branch may not contain the release scripts. The push runs that
- * branch's pre-push gate in the worktree. A later run resumes an existing
+ * branch's pre-push gate in the worktree, after the script records the
+ * quality-gates stamp for the picks. A later run resumes an existing
  * worktree; the script removes it after opening the pull request.
  *
  * Each pull request merged into `main` since the release branch was cut must
@@ -56,6 +61,13 @@ function backport(): void {
         'Label each one with `gh pr edit <number> --add-label <label>`, then run the script again.',
     );
   }
+  if (plan.unpaired.length > 0) {
+    throw new ReleaseError(
+      `These pull requests carry a \`patch-<major>.<minor>\` label without \`${RELEASE_LABELS.patch}\`:\n` +
+        `${describe(plan.unpaired)}\n` +
+        `A fix for an earlier minor release also ships in the latest one. Add \`${RELEASE_LABELS.patch}\`, then run the script again.`,
+    );
+  }
   const worktree = path.join(os.tmpdir(), 'noemata-backport', base.replace('/', '-'));
   const there = { cwd: worktree };
   const resuming = existsSync(worktree);
@@ -67,7 +79,7 @@ function backport(): void {
       `backport/${base.replace('/', '-')}-${capture('git', ['rev-parse', '--short=10', `origin/${base}`], here)}`);
   if (plan.pending.length === 0 && !resuming) {
     process.stdout.write(
-      `\n\`${base}\` has every \`${RELEASE_LABELS.patch}\` pull request` +
+      `\n\`${base}\` has every pull request it receives` +
         (plan.open === undefined ? '.\n' : ` once ${plan.open.url} is merged.\n`),
     );
     return;
@@ -101,7 +113,7 @@ function backport(): void {
     const changesets = nonPatchChangesets(rootDir, pullRequest.mergeCommit);
     if (changesets.length > 0) {
       throw new ReleaseError(
-        `#${pullRequest.number} is labelled \`${RELEASE_LABELS.patch}\` and adds a changeset with a ` +
+        `#${pullRequest.number} is selected for \`${base}\` and adds a changeset with a ` +
           `larger bump (${changesets.join(', ')}). Label it \`${RELEASE_LABELS.nextMinor}\`, or ` +
           'correct the changeset on `main`.',
       );
@@ -120,7 +132,7 @@ function backport(): void {
   writeFileSync(
     body,
     [
-      `Cherry-picks of the \`${RELEASE_LABELS.patch}\` pull requests that \`${base}\` lacks, in merge order.`,
+      `Cherry-picks of the pull requests that \`${base}\` lacks, in merge order.`,
       describe(onBranch),
       backportMarker(onBranch.map(({ number }) => number)),
     ].join('\n\n'),
@@ -129,6 +141,7 @@ function backport(): void {
     // The push runs the pre-push gate of the release branch in the worktree,
     // which compares the branch with the release branch it targets.
     run('pnpm', ['install', '--frozen-lockfile'], there);
+    stampReleaseCommit(there);
     run('git', ['push', '--set-upstream', 'origin', branch], {
       ...there,
       env: { NOEMATA_PRE_PUSH_BASE: `origin/${base}` },

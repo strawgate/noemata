@@ -1,6 +1,6 @@
 {
   "name": "noemata",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "CLI for configuring and managing Noemata deployments",
   "keywords": [],
   "author": "Dario Gieselaar",

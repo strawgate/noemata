@@ -16,6 +16,7 @@ const OWNED = {
   '@opentelemetry/views/metrics_gauge/tables.resources.json#otel_metrics_gauge': 'TimeUnix',
   '@opentelemetry/views/metrics_histogram/tables.resources.json#otel_metrics_histogram': 'TimeUnix',
   '@opentelemetry/views/metrics_sum/tables.resources.json#otel_metrics_sum': 'TimeUnix',
+  '@opentelemetry/views/profiles/tables.resources.json#otel_profiles': 'Timestamp',
   '@opentelemetry/views/traces/tables.resources.json#otel_traces': 'Timestamp',
 };
 

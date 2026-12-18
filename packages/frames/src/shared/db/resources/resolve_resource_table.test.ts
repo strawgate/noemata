@@ -54,7 +54,7 @@ describe('resolveResourceTable', () => {
 
   it('refuses a source join with unresolved column ownership', async () => {
     const resolution = await resolveResourceTable('@clickhouse', 'part_events', viewOf);
-    expect('missing' in resolution && resolution.missing.reason).toBe(
+    expect('unsupported' in resolution && resolution.unsupported.reason).toBe(
       'the view table fixture#part_events cannot use resources: the source is not a physical scan or an understood projection.',
     );
   });
@@ -89,7 +89,7 @@ describe('resolveResourceTable', () => {
         }),
     );
     if (!('table' in resolution)) {
-      throw new Error(resolution.missing.reason);
+      throw new Error('expected the alias to resolve');
     }
     const { table } = resolution.table;
     const text = (name: string) => {

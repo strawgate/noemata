@@ -1,6 +1,6 @@
 ---
 title: 'Visualization'
-description: 'Blocks that draw your data — plots, stats, tables, arcs, treemaps, graphs.'
+description: 'Blocks that draw your data — plots, stats, tables, arcs, treemaps, graphs, flame graphs.'
 ---
 
 Choose a visualization block based on the data or relationship you want to show:
@@ -11,6 +11,7 @@ Choose a visualization block based on the data or relationship you want to show:
 - **part-of-whole** breakdowns → `@block/arc` (as `pie` / `donut` / `sunburst`) or `@block/treemap`
 - **relationships** between entities → `@block/graph`
 - a **trace or span timeline** → `@block/waterfall`
+- a **profile**, with samples folded by call stack → `@block/flamegraph`
 - a **change timeline** of detection events (alerts, change points, deploys) → `@block/timeline`
 - a **single record's fields**, as label · value pairs → `@block/kv`
 - an **agent conversation** → `@block/session`
@@ -632,7 +633,7 @@ Sharing is frame-scoped: a key pools charts within one frame rather than across 
 
 ### Semantic palettes
 
-When a colour channel carries a field with fixed, meaningful values — log severity, span outcome, HTTP status class — name a **palette** as the range instead of listing colours: `"range": { "palette": "severity" }`. Entries are matched to the `domain` by name (not position) and resolve to design-system tokens, so the colours follow the theme in light and dark. Omit `domain` to take the palette's own entry order; author one only to restrict or reorder the series. The available palettes are `severity`, `outcome`, `signal`, `http_status`, `cache`, and `annotation_severity` (`critical`, `warning`, `ok`, `info`, `neutral`).
+When a colour channel carries a field with fixed, meaningful values — log severity, span outcome, HTTP status class — name a **palette** as the range instead of listing colours: `"range": { "palette": "severity" }`. Entries are matched to the `domain` by name (not position) and resolve to design-system tokens, so the colours follow the theme in light and dark. Omit `domain` to take the palette's own entry order; author one only to restrict or reorder the series. The available palettes are `severity`, `outcome`, `signal`, `http_status`, `cache`, `annotation_severity` (`critical`, `warning`, `ok`, `info`, `neutral`), and `profile_frame_type` (the OTel `profile.frame.type` values and `unsymbolized`).
 
 When the field uses its own names for some entries, map them with `aliases` instead of renaming the values in SQL. Each alias is a data value, and its target is the palette entry whose colour it takes:
 
@@ -644,7 +645,7 @@ When the field uses its own names for some entries, map them with `aliases` inst
 
 The legend, tooltips, and legend filters show the data values (`resolved`, `stale`). Without a `domain`, the scale takes the palette's entry order with each aliased entry replaced by its aliases: `critical`, `warning`, `resolved`, `info`, `stale`. An alias can't be one of the palette's own entry names, and its target must be an entry of the palette.
 
-A palette matches its domain **exactly** — a value that is neither an entry nor an alias is an authoring error. Normalize other field values in SQL to palette entry names rather than passing them through. Palettes work on `scales.color` for every chart family: `@block/plot`, `@block/arc`, `@block/treemap`, `@block/waffle`, and `@block/waterfall`.
+A palette matches its domain **exactly** — a value that is neither an entry nor an alias is an authoring error. Normalize other field values in SQL to palette entry names rather than passing them through. Palettes work on `scales.color` for every chart family: `@block/plot`, `@block/arc`, `@block/treemap`, `@block/waffle`, `@block/waterfall`, and `@block/flamegraph`.
 
 ### Stacking order
 
@@ -936,6 +937,45 @@ The **`color`** channel drives the bar's fill through `scales.color`: categorica
         "@block/kv": { "from": "selected", "columns": [{ "value": "spanName" }] }
       }
     }
+  }
+}
+```
+
+## `@block/flamegraph`
+
+A profile appears as a call tree. Each frame is a bar sized by its share of the total, with callees below it (`icicle`, the default) or above it (`"orientation": "flame"`). Provide **one row per folded node**: `node_id` identifies the node, `parent_id` identifies its caller (`null` for a root), `label` is the frame text, and `value` is its total. When the result has several roots, the block places them under a synthetic `all` root.
+
+- **Fold and trim in the query.** Fold stacks into nodes in SQL, then keep nodes whose `value` is at least a fraction of the total, such as 0.1%. Because each node's value is at least the sum of its callees' values, this threshold removes whole subtrees. Do not trim with `LIMIT`: a retained node whose parent row was removed causes the block to fail. An untrimmed day of one service's CPU samples can fold to millions of nodes; at 0.1% it folds to a few thousand.
+- **`limit`** is the most nodes the block draws, 500,000 by default. The block fails with an error when the query returns more, instead of drawing a tree that a cut removed callers from. Raise it only when a profile needs it: above the default, loading blocks the page for about a second per million nodes. The block asks the database for one row more than the limit: over a view table the `LIMIT` is on the query the block builds, and an `@expr/query` or `@expr/unbound_query` written in `from` runs as a subquery with the `LIMIT` around it, so ClickHouse sends at most `limit` + 1 rows. ClickHouse still finishes the fold's aggregation; the limit saves the transfer and the tree's layout. A `from` that names a context entry, `@expr/get`, or inline data is limited in memory, after its rows arrive, so other blocks that read the same entry share one result. An authored query in `from` cannot end in `FORMAT`.
+- **`value`** is the node's total, already scaled by the query (samples, CPU time, bytes). It must be at least the sum of its callees' values. **`self`** is optional; without it, self is `value` minus the callees' values, which includes trimmed callees. `scales.value.format` formats both in the tooltip and the search summary, and defaults to the column's declared format.
+- **`color`** drives the fill through `scales.color`. For OTel frame types use `"range": { "palette": "profile_frame_type" }`, and map frames the query could not symbolize to `unsymbolized`. Without `color`, each label gets a warm colour from a hash of its text, so a function keeps its colour across panels.
+- **`detail`** adds a line to the tooltip, such as `file:line`. Building it from file and line arrays adds about 40% to the fold's query time.
+- **Menu.** Click or right-click a frame for **Zoom to frame**, **Open details**, **Open link**, and **Copy name**.
+- **Zoom.** **Zoom to frame** zooms into the frame; its callers stay drawn above it, faded. Turn on **Click to zoom** above the chart to zoom with a plain click: click the frame again to return to the previous zoom, or click a caller to zoom out to it. `Cmd` or `Ctrl` with the mouse wheel, or a trackpad pinch, zooms around the pointer. A horizontal swipe pans a zoomed view. **Reset zoom** or `Escape` returns to the root. A refresh keeps the zoom on the same chain of labels.
+- **Drag.** Drag outside the frames to pan a zoomed view and to scroll the rows. The pointer shows a hand where a drag can move the view.
+- **Search.** The search box takes a case-insensitive regular expression, highlights the matching frames, and shows their share of the total, counting nested matches once.
+- **`node_trigger`** takes the same arms as a [table row trigger](#blocktable). `click` opens a triggerable, such as a drawer, with the frame's row fields in scope. `link` resolves a link target against the frame's row. `peek` does both: an unmodified click opens the triggerable, and a modified click, a middle click, and the browser's menu follow the link. The action appears as a button at the right end of the hovered frame, on frames wide enough to hold it, and in the frame's menu. `as` publishes the frame whose triggerable opened as a one-row table (`selected`).
+
+The query below folds stacks stored leaf first, as OTel profiles store them, so it reverses them with `arrayReverse`. `profile_stacks` stands for a table with one row per sampled stack, holding `frames`, `frame_types`, and `samples`.
+
+- **Node ids.** Each node's id is the running sum (`arrayCumSum`) of its path's label hashes, each salted with its depth, so every prefix of a stack gets an id in one pass. Building the path with `arrayFold` and `arrayPushBack` copies the array at every level, which is quadratic in stack depth. The id determines the parent and the label, so the query groups by `node_id` alone and reads them with `any`.
+- **Total.** The trim threshold takes the total from a window sum (`sum(weight) OVER ()`) computed alongside the stacks. ClickHouse inlines a CTE at each reference, so a scalar subquery such as `(SELECT sum(weight) FROM stacks)` in `HAVING` runs the per-stack aggregation a second time.
+- **Weight name.** Give the stack weight a name other than `value`: ClickHouse resolves an alias before a column of the same name, so `sum(value) AS value` fails.
+
+```json
+{
+  "@block/flamegraph": {
+    "title": "CPU time",
+    "from": {
+      "@expr/query": "WITH stacks AS (SELECT arrayReverse(frames) AS path_frames, arrayReverse(any(frame_types)) AS path_types, sum(samples) AS weight FROM profile_stacks GROUP BY frames), paths AS (SELECT path_frames, path_types, weight, sum(weight) OVER () AS total, arrayCumSum(arrayMap((frame, position) -> cityHash64(position, frame), path_frames, arrayEnumerate(path_frames))) AS path FROM stacks) SELECT path[depth] AS node_id, any(if(depth = 1, NULL, path[depth - 1])) AS parent_id, any(path_frames[depth]) AS label, any(path_types[depth]) AS frame_type, sum(weight) AS value, sumIf(weight, depth = length(path_frames)) AS self FROM paths ARRAY JOIN arrayEnumerate(path_frames) AS depth GROUP BY node_id HAVING value >= any(total) * 0.001"
+    },
+    "node_id": "node_id",
+    "parent_id": "parent_id",
+    "label": "label",
+    "value": "value",
+    "self": "self",
+    "color": "frame_type",
+    "scales": { "color": { "range": { "palette": "profile_frame_type" } } }
   }
 }
 ```

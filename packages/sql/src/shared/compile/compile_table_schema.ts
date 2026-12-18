@@ -1,8 +1,7 @@
 import type { QueryDialect } from '../query_dialect.ts';
-import type { QueryNode, QueryRelationNode, QueryWithEntryNode } from '../query_node.ts';
+import type { QueryNode, QueryRelationNode } from '../query_node.ts';
 import { q } from '../query_node.ts';
-import type { AssemblyScalar } from './assembly.ts';
-import { sourceItems, tableRelation } from './assembly.ts';
+import { projectionItems, tableRelation } from './assembly.ts';
 import type { CompileOptions } from './compile_query.ts';
 import { compileRelationLevels } from './compile_query.ts';
 import { entryReferences, findReachableExpressions } from './reachability.ts';
@@ -38,12 +37,14 @@ function compiledProjection(
 }
 
 /** Returns the non-internal row scalars exposed by a view table. */
-function schemaScalars(spec: ViewSpec, tableName: string): Array<[string, ViewScalarSpec]> {
-  const table = spec.tables.get(tableName);
-  if (table === undefined) {
-    return [];
-  }
-  return [...table.scalars].filter(([, scalar]) => !scalar.internal);
+function schemaScalars(spec: ViewSpec, tableName: string): ReadonlyMap<string, ViewScalarSpec> {
+  const scalars = new Map<string, ViewScalarSpec>();
+  spec.tables.get(tableName)?.scalars.forEach((scalar, name) => {
+    if (!scalar.internal) {
+      scalars.set(name, scalar);
+    }
+  });
+  return scalars;
 }
 
 /**
@@ -67,7 +68,7 @@ export function tableSchemaShape(
   return {
     ...compiledProjection(spec, tableName, dialect, options),
     ...(declaredColumns !== undefined ? { declaredColumns } : {}),
-    scalarNames: schemaScalars(spec, tableName).map(([name]) => name),
+    scalarNames: [...schemaScalars(spec, tableName).keys()],
   };
 }
 
@@ -85,26 +86,28 @@ export function compileTableSchemaQuery(
   const { table, relation } = compiledProjection(spec, tableName, dialect, options);
   const scalars = schemaScalars(spec, tableName);
   const projection = q.uncached.select({
-    items: [
-      ...sourceItems(
-        spec.build,
-        undefined,
-        spec.tables.get(tableName)?.declaredColumns,
-        scalars.map(([name]) => ({ name })),
-      ),
-      ...scalars.map(([, scalar]) => scalar.item),
-    ],
+    items: projectionItems(
+      spec.build,
+      undefined,
+      spec.tables.get(tableName)?.declaredColumns,
+      scalars,
+    ),
     // An alias the view does not describe is its own table.
     from: relation ?? spec.tables.get(tableName)?.physical ?? tableRelation(spec.build, table),
   });
-  const candidates: AssemblyScalar[] = [...spec.scalars].map(
-    ([name, { body, references, entry }]) => ({ name, body, references, entry }),
-  );
-  if (candidates.length === 0) {
+  if (spec.scalars.size === 0) {
     return projection;
   }
+  const candidates = [...spec.scalars].map(([name, { references, entry }]) => ({
+    name,
+    references,
+    entry,
+  }));
   const keep = findReachableExpressions(entryReferences(projection, dialect), candidates);
-  const entries: QueryWithEntryNode[] = scalarWithEntries(spec.build, candidates, keep);
+  const entries = scalarWithEntries(
+    spec.build,
+    candidates.filter(({ name }) => keep.has(name)).map(({ entry }) => entry),
+  );
   return entries.length === 0
     ? projection
     : q.uncached.select({ ...projection.body, with: { entries } });

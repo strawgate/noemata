@@ -1,0 +1,264 @@
+{
+  "view": {
+    "tables": {
+      "profiles": {
+        "table": {
+          "from": "otel_profiles",
+          "timestamp": "Timestamp",
+          "with": {
+            "ServiceNamespace": "ResourceAttributes['service.namespace']",
+            "ServiceInstanceId": "ResourceAttributes['service.instance.id']",
+            "InstanceId": {
+              "value": {
+                "expression": "coalesce(nullif(ResourceAttributes['service.instance.id'], ''), nullif(ResourceAttributes['k8s.pod.name'], ''), ResourceAttributes['host.name'])",
+                "title": "Instance"
+              }
+            },
+            "ServiceVersion": "ResourceAttributes['service.version']",
+            "DeploymentEnvironment": "coalesce(nullif(ResourceAttributes['deployment.environment.name'], ''), ResourceAttributes['deployment.environment'])",
+            "TelemetrySdkLanguage": "ResourceAttributes['telemetry.sdk.language']",
+            "TelemetrySdkVersion": "ResourceAttributes['telemetry.sdk.version']",
+            "ProcessRuntimeName": "ResourceAttributes['process.runtime.name']",
+            "ProcessRuntimeVersion": "ResourceAttributes['process.runtime.version']",
+            "HostName": {
+              "value": {
+                "expression": "coalesce(nullif(ResourceAttributes['k8s.node.name'], ''), ResourceAttributes['host.name'])",
+                "title": "Host"
+              }
+            },
+            "HostId": "ResourceAttributes['host.id']",
+            "HostArch": "ResourceAttributes['host.arch']",
+            "OsType": "ResourceAttributes['os.type']",
+            "K8sClusterName": {
+              "value": {
+                "expression": "ResourceAttributes['k8s.cluster.name']",
+                "title": "Cluster"
+              }
+            },
+            "K8sClusterUid": "ResourceAttributes['k8s.cluster.uid']",
+            "K8sNamespaceName": {
+              "value": {
+                "expression": "ResourceAttributes['k8s.namespace.name']",
+                "title": "Namespace"
+              }
+            },
+            "K8sNodeName": {
+              "value": {
+                "expression": "ResourceAttributes['k8s.node.name']",
+                "title": "Node"
+              }
+            },
+            "K8sNodeUid": "ResourceAttributes['k8s.node.uid']",
+            "K8sPodName": {
+              "value": {
+                "expression": "ResourceAttributes['k8s.pod.name']",
+                "title": "Pod"
+              }
+            },
+            "K8sPodUid": "ResourceAttributes['k8s.pod.uid']",
+            "K8sPodIp": {
+              "value": {
+                "expression": "ResourceAttributes['k8s.pod.ip']",
+                "title": "Pod IP"
+              }
+            },
+            "K8sContainerName": {
+              "value": {
+                "expression": "ResourceAttributes['k8s.container.name']",
+                "title": "Container"
+              }
+            },
+            "K8sWorkloadKind": {
+              "value": {
+                "expression": "multiIf(ResourceAttributes['k8s.deployment.name'] != '', 'Deployment', ResourceAttributes['k8s.statefulset.name'] != '', 'StatefulSet', ResourceAttributes['k8s.daemonset.name'] != '', 'DaemonSet', ResourceAttributes['k8s.cronjob.name'] != '', 'CronJob', ResourceAttributes['k8s.job.name'] != '', 'Job', ResourceAttributes['k8s.replicaset.name'] != '', 'ReplicaSet', '')",
+                "title": "Workload kind"
+              }
+            },
+            "K8sWorkloadName": {
+              "value": {
+                "expression": "coalesce(nullif(ResourceAttributes['k8s.deployment.name'], ''), nullif(ResourceAttributes['k8s.statefulset.name'], ''), nullif(ResourceAttributes['k8s.daemonset.name'], ''), nullif(ResourceAttributes['k8s.cronjob.name'], ''), nullif(ResourceAttributes['k8s.job.name'], ''), nullif(ResourceAttributes['k8s.replicaset.name'], ''), '')",
+                "title": "Workload"
+              }
+            },
+            "K8sWorkloadUid": "coalesce(nullif(ResourceAttributes['k8s.deployment.uid'], ''), nullif(ResourceAttributes['k8s.statefulset.uid'], ''), nullif(ResourceAttributes['k8s.daemonset.uid'], ''), nullif(ResourceAttributes['k8s.cronjob.uid'], ''), nullif(ResourceAttributes['k8s.job.uid'], ''), nullif(ResourceAttributes['k8s.replicaset.uid'], ''), '')",
+            "K8sDeploymentName": {
+              "value": {
+                "expression": "ResourceAttributes['k8s.deployment.name']",
+                "title": "Deployment"
+              }
+            },
+            "K8sDeploymentUid": "ResourceAttributes['k8s.deployment.uid']",
+            "K8sStatefulSetName": {
+              "value": {
+                "expression": "ResourceAttributes['k8s.statefulset.name']",
+                "title": "StatefulSet"
+              }
+            },
+            "K8sStatefulSetUid": "ResourceAttributes['k8s.statefulset.uid']",
+            "K8sDaemonSetName": {
+              "value": {
+                "expression": "ResourceAttributes['k8s.daemonset.name']",
+                "title": "DaemonSet"
+              }
+            },
+            "K8sDaemonSetUid": "ResourceAttributes['k8s.daemonset.uid']",
+            "K8sCronJobName": {
+              "value": {
+                "expression": "ResourceAttributes['k8s.cronjob.name']",
+                "title": "CronJob"
+              }
+            },
+            "K8sCronJobUid": "ResourceAttributes['k8s.cronjob.uid']",
+            "K8sJobName": {
+              "value": {
+                "expression": "ResourceAttributes['k8s.job.name']",
+                "title": "Job"
+              }
+            },
+            "K8sJobUid": "ResourceAttributes['k8s.job.uid']",
+            "K8sReplicaSetName": {
+              "value": {
+                "expression": "ResourceAttributes['k8s.replicaset.name']",
+                "title": "ReplicaSet"
+              }
+            },
+            "K8sReplicaSetUid": "ResourceAttributes['k8s.replicaset.uid']",
+            "CloudProvider": {
+              "value": {
+                "expression": "ResourceAttributes['cloud.provider']",
+                "title": "Cloud provider"
+              }
+            },
+            "CloudRegion": {
+              "value": {
+                "expression": "ResourceAttributes['cloud.region']",
+                "title": "Region"
+              }
+            },
+            "CloudAvailabilityZone": {
+              "value": {
+                "expression": "ResourceAttributes['cloud.availability_zone']",
+                "title": "Zone"
+              }
+            },
+            "CloudAccountId": "ResourceAttributes['cloud.account.id']",
+            "HostType": {
+              "value": {
+                "expression": "ResourceAttributes['host.type']",
+                "title": "Instance type"
+              }
+            },
+            "HostFamily": {
+              "value": {
+                "expression": "if(startsWith(HostType, 'Standard_'), concat(extract(HostType, '^Standard_([A-Z]+)'), extract(HostType, '^Standard_[A-Z]+[0-9]+([a-z]*)_'), extract(HostType, '_(v[0-9]+)$')), splitByRegexp('[-.]', HostType)[1])",
+                "title": "Instance family"
+              }
+            },
+            "ContainerId": {
+              "value": {
+                "expression": "ResourceAttributes['container.id']",
+                "title": "Container ID"
+              }
+            },
+            "ProcessPid": {
+              "value": {
+                "expression": "ResourceAttributes['process.pid']",
+                "title": "PID"
+              }
+            },
+            "ProcessExecutableName": {
+              "value": {
+                "expression": "ResourceAttributes['process.executable.name']",
+                "title": "Executable name"
+              }
+            },
+            "ProcessPath": {
+              "value": {
+                "expression": "ResourceAttributes['process.executable.path']",
+                "title": "Executable"
+              }
+            },
+            "ThreadName": {
+              "value": {
+                "expression": "SampleAttributes['thread.name']",
+                "title": "Thread"
+              }
+            },
+            "IsOnCpu": "SampleType = 'samples' AND PeriodType = 'cpu'",
+            "IsTraceLinked": "TraceId != ''",
+            "StackId": {
+              "value": {
+                "expression": "cityHash64(StackHash, Addresses, LineNumbers, MappingFileNames)",
+                "title": "Stack"
+              }
+            },
+            "FrameLabels": {
+              "value": {
+                "expression": "arrayMap((name, mapping, address) -> multiIf(name != '', name, mapping != '', concat(mapping, ' 0x', lower(hex(address))), address != 0, concat('0x', lower(hex(address))), '[unknown]'), any(FunctionNames), any(MappingFileNames), any(Addresses))",
+                "title": "Frames"
+              }
+            },
+            "FrameRunStarts": {
+              "value": {
+                "expression": "arrayMap((name, mapping, previous_name, previous_mapping, i) -> name != '' OR i = 1 OR previous_name != '' OR mapping != previous_mapping, any(FunctionNames), any(MappingFileNames), arraySlice(arrayPushFront(any(FunctionNames), ''), 1, length(any(FunctionNames))), arraySlice(arrayPushFront(any(MappingFileNames), ''), 1, length(any(MappingFileNames))), arrayEnumerate(any(FunctionNames)))",
+                "title": "Frame run starts"
+              }
+            },
+            "MergedFrameLabels": {
+              "value": {
+                "expression": "arrayFilter((label, start) -> start, arrayMap((label, next_start, mapping) -> if(next_start, label, if(mapping != '', concat(mapping, ' (unresolved)'), '[unknown]')), FrameLabels, arraySlice(arrayPushBack(FrameRunStarts, 1), 2), any(MappingFileNames)), FrameRunStarts)",
+                "title": "Merged frames"
+              }
+            },
+            "MergedFrameFiles": {
+              "value": {
+                "expression": "arrayFilter((file, start) -> start, any(FileNames), FrameRunStarts)",
+                "title": "Merged frame files"
+              }
+            },
+            "MergedFrameBinaries": {
+              "value": {
+                "expression": "arrayFilter((mapping, start) -> start, any(MappingFileNames), FrameRunStarts)",
+                "title": "Merged frame binaries"
+              }
+            },
+            "SampleValue": {
+              "value": {
+                "expression": "if(empty(Values), toInt64(length(TimestampsUnixNano)), arraySum(Values))",
+                "title": "Value"
+              }
+            },
+            "ProfileValue": {
+              "value": {
+                "expression": "sum(SampleValue)",
+                "title": "Value"
+              }
+            },
+            "CpuTimeSeconds": {
+              "value": {
+                "expression": "sumIf(SampleValue * Period, IsOnCpu) / 1e9",
+                "title": "CPU time",
+                "format": {
+                  "duration": {
+                    "input": "seconds"
+                  }
+                }
+              }
+            },
+            "CpuCores": {
+              "value": {
+                "expression": "CpuTimeSeconds / nullif(_time_grain / 1000.0, 0)",
+                "title": "CPU (cores)",
+                "format": {
+                  "number": {
+                    "decimals": 2
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

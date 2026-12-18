@@ -11,32 +11,10 @@ exports[`routes each shipped changes detector to a rollup of its names 1`] = `
 
 exports[`routes each shipped changes detector to a rollup of its names 2`] = `
 {
-  "@claude_code/detectors.workflows.json#cache_write_share_change": {
-    "aligned": "read cache_write_share_change_1h_cc1d32 edges none",
-    "unaligned": "read cache_write_share_change_1h_cc1d32 edges none",
-  },
-  "@claude_code/detectors.workflows.json#edit_accept_rate_change": {
-    "aligned": "read edit_accept_rate_change_1h_cc1d32 edges none",
-    "unaligned": "read edit_accept_rate_change_1h_cc1d32 edges none",
-  },
-  "@claude_code/detectors.workflows.json#fleet_activity_change": "no rollup: value "uniq(SessionId)" is no scalar name",
-  "@claude_code/detectors.workflows.json#output_rate_change": {
-    "aligned": "read output_rate_change_1h_cc1d32 edges none",
-    "unaligned": "read output_rate_change_1h_cc1d32 edges none",
-  },
-  "@claude_code/detectors.workflows.json#retry_rate_change": {
-    "aligned": "read retry_rate_change_1h_cc1d32 edges none",
-    "unaligned": "read retry_rate_change_1h_cc1d32 edges none",
-  },
-  "@claude_code/detectors.workflows.json#ttft_change": {
-    "aligned": "read ttft_change_1m_cc1d32 edges none",
-    "unaligned": "read ttft_change_1m_cc1d32 edges none",
-  },
   "@clickhouse/detectors.workflows.json#ingest_rate_change": {
     "aligned": "no rollup",
     "unaligned": "no rollup",
   },
-  "@codex/detectors.workflows.json#ttft_change": "no rollup: evaluated source or host",
   "@noemata/detectors.workflows.json#api_latency_change": {
     "aligned": "read api_latency_change_1m_615ba6 edges none",
     "unaligned": "read api_latency_change_1m_615ba6 edges none",

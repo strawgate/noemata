@@ -1,0 +1,39 @@
+{
+  "title": "Users",
+  "page": {
+    "@block/page": {
+      "title": "Users",
+      "@block/column": {
+        "items": [
+          {
+            "@block/query_bar": {
+              "comparison": false
+            }
+          },
+          {
+            "@block/grid": {
+              "cols": 1,
+              "default_rows": 3,
+              "items": [
+                {
+                  "@block/use": "@frames/@codex/users/users.templates.json#/block/user_cost_over_time"
+                }
+              ]
+            }
+          },
+          {
+            "@block/grid": {
+              "cols": 1,
+              "default_rows": 6,
+              "items": [
+                {
+                  "@block/use": "@frames/@codex/users/users.templates.json#/block/users_table"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

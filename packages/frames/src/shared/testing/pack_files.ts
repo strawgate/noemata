@@ -76,6 +76,8 @@ export function packDataFilePaths(): string[] {
 /**
  * Returns an override beside each resources file in `files` that enables the
  * entries `enabled` selects. Every entry is enabled when `enabled` is omitted.
+ * An `inline_view` entry keeps its own `enabled`, because it selects the source
+ * of a table and can exclude another entry.
  */
 export function enablingOverrides(
   files: Record<string, string>,
@@ -88,9 +90,9 @@ export function enablingOverrides(
         path.replace(/\.json$/, '.overrides.json'),
         {
           resources: Object.fromEntries(
-            Object.keys((JSON.parse(text) as ResourcesFileDefinition).resources)
-              .filter((name) => enabled(path, name))
-              .map((name) => [name, { enabled: true }]),
+            Object.entries((JSON.parse(text) as ResourcesFileDefinition).resources)
+              .filter(([name, entry]) => !('inline_view' in entry) && enabled(path, name))
+              .map(([name]) => [name, { enabled: true }]),
           ),
         },
       ]),

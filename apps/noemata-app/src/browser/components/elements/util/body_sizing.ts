@@ -15,6 +15,7 @@ import { fillHeight } from './fill_height.ts';
  */
 export const BODY_SIZING = {
   arc: fillHeight('200px'),
+  flamegraph: fillHeight('360px'),
   graph: fillHeight('420px'),
   plot: fillHeight('200px'),
   /** A spark cell in a table row: the compact 24px minimum a row can hold. */

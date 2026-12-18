@@ -47,7 +47,7 @@ import { WorkspaceDraftProvider } from '../../pages/workspace/workspace_draft_pr
 import { useDraftStatus } from '../../draft_status/use_draft_status.ts';
 import { AppCommandProvider } from './app_command_provider.tsx';
 import { NavBar } from './nav_bar/nav_bar.tsx';
-import { useNavBarOpen } from './nav_bar/use_nav_bar_open.ts';
+import { NAV_BAR_TOGGLE_SHORTCUT, useNavBarOpen } from './nav_bar/use_nav_bar_open.ts';
 import { TopBar } from './top_bar/top_bar.tsx';
 
 const MAIN_PANEL_ID = 'main';
@@ -83,12 +83,11 @@ function ChromeLayout({ children }: { children: React.ReactNode }) {
     [draftStatus],
   );
   const navBar = useNavBarOpen();
-  // ⌘B is the debug panel's; the rail takes the neighbouring ⌘\.
   usePanelToggleCommand({
     id: 'nav:toggle',
     label: 'Toggle navigation',
     icon: <LuPanelLeft />,
-    shortcut: { key: '\\', meta: true },
+    shortcut: NAV_BAR_TOGGLE_SHORTCUT,
     handle: navBar,
   });
 

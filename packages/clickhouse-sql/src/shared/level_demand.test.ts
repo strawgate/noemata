@@ -847,11 +847,10 @@ describe('CompileOptions.levelTable', () => {
     );
   });
 
-  test('reads the facts of the replaced physical table and fuses the root over it', () => {
+  test('reads the facts of the replaced physical table', () => {
     const asked: string[] = [];
     const sql = dialect.render(
       compileQuery(level(THRESHOLD), spec, dialect, {
-        fusion: true,
         levelTable: () =>
           LevelTableReplacement.of({
             ...rollup,
@@ -867,7 +866,7 @@ describe('CompileOptions.levelTable', () => {
     ).sql;
     expect(asked).toEqual(['rollup_traces_5m']);
     expect(sql).toMatchInlineSnapshot(
-      `"WITH countMerge(RequestCount_state) AS RequestCount, countMerge(ErrorCount_state) AS ErrorCount, ErrorCount / RequestCount AS ErrorRate SELECT ServiceName, Operation, ErrorRate FROM (SELECT ServiceName, Operation, RequestCount_state, ErrorCount_state FROM rollup_traces_5m) WHERE ServiceName != '' GROUP BY ServiceName, Operation HAVING RequestCount >= 20"`,
+      `"WITH countMerge(RequestCount_state) AS RequestCount, countMerge(ErrorCount_state) AS ErrorCount, ErrorCount / RequestCount AS ErrorRate, otel_traces AS (SELECT ErrorCount_state, Operation, RequestCount_state, ServiceName FROM (SELECT ServiceName, Operation, RequestCount_state, ErrorCount_state FROM rollup_traces_5m)) SELECT * FROM (SELECT ServiceName, Operation, ErrorRate FROM otel_traces WHERE ServiceName != '' GROUP BY ServiceName, Operation HAVING RequestCount >= 20)"`,
     );
   });
 

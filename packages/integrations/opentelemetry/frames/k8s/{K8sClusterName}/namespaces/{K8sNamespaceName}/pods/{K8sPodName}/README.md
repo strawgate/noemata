@@ -29,11 +29,12 @@ Available on the route and read by rules and guides: `k8s_pod_status` (`PodStatu
 
 ## Page
 
-Facts (phase badge, workload, kind badge, node linking to the node page, namespace, containers ready, started), then three sections:
+Facts (phase badge, workload, kind badge, node linking to the node page, namespace, containers ready, started), then four sections:
 
 - `overview` (`pod_overview`, `pod_usage`, `pod_restarts`, `pod_network`, `pod_containers`): the rail, CPU and memory usage against request and limit with dashed rules, restarts per bucket by container beside network in and out, Containers (image beneath the name, state badge, last exit badge from `k8s.container.status.last_terminated_reason`, `argMax` by sample time, with `OOMKilled` red, `Error` amber and a dash when the container has not been terminated, window and lifetime restarts, CPU and memory with their shares of the limit tinted; a row opens the container page), and Traffic served here (requests per bucket by service) when the pod handled requests.
 - `logs` (`pod_logs`): log volume by severity and the log stream; a line opens a drawer with the full message and a trace link.
 - `events` (`k8s/events.templates.json#/block/object_events`): the pod's Kubernetes events latest first with type, reason, kind, object, count and message.
+- `profile` (`tabs/profile.templates.json#/block/body`): profiled CPU, an on-CPU flame graph, and the top functions by self time. The frame imports the `profiles` table; see the Profiles section of the pack README.
 
 Rule guides reuse `pod_usage`, `pod_restarts`, `pod_network` and `pod_containers`, and the `object_events` and `pod_volume` cells of `k8s/guides.templates.json`. `pod_containers` and `pod_network` bind the pod frame with a `frame` context (route and the cluster, namespace and pod params), because they read `pod_container_usage` and `pod_network`, which only the pod frame declares; the container rules (`pod_crash_looping`, `container_crash_looping`, `container_stuck_waiting`, `container_oom_killed`, `pod_cpu_limit_saturated`) observe the container route, so their instance guides render inside the container frame.
 

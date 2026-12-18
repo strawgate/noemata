@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { testInterning } from '@noemata/sql/testing/test_interning.ts';
 import { q, type QueryExpressionNode, type QuerySelectNode } from '../query_node.ts';
+import { NodeContext } from '../node_context.ts';
 import { NodeRead } from '../node_read.ts';
 import { referencedTables } from '../table_references.ts';
 import { tableIdentifiers } from './assembly.ts';
@@ -8,6 +9,8 @@ import { compileQuery } from './compile_query.ts';
 import type { LevelDemandResult } from './level_demand.ts';
 import { levelDemand } from './level_demand.ts';
 import { LevelTableReplacement } from './level_table_replacement.ts';
+import { splitScope } from './narrowing.ts';
+import { ScalarExpressions } from './scalar_expressions.ts';
 import { NO_REFERENCES } from './reachability.ts';
 import { structuralDialect } from './test_dialect.ts';
 import type { ViewAggregateSpec, ViewSpec, ViewTableSpec } from './view_spec.ts';
@@ -201,6 +204,49 @@ describe('CompileOptions.levelTable', () => {
       },
     });
     expect(reads).toEqual(['t']);
+  });
+
+  test('shares the check for references outside FROM with scan narrowing', () => {
+    const query = select([ident('Total')]);
+    const visits = vi.spyOn(NodeContext.prototype, 'each');
+    const walks = () => visits.mock.calls.filter(([node]) => node === query).length;
+    compileQuery(query, spec, structuralDialect);
+    const baseline = walks();
+    visits.mockClear();
+    compileQuery(query, spec, structuralDialect, {
+      levelTable: (read) => {
+        expect(read.referencesOutsideFrom).toBe(false);
+        return LevelTableReplacement.of(table);
+      },
+    });
+    expect(baseline).toBeGreaterThan(0);
+    expect(walks()).toBe(baseline);
+    visits.mockRestore();
+  });
+
+  test('checks the rewritten select when a rollup satisfies a filter that names the table', () => {
+    const where = q.uncached.binary(ident('t'), { equal: {} }, q.uncached.number(1));
+    const predicate = q.uncached.binary(ident('Kind'), { equal: {} }, q.uncached.number(1));
+    const total = {
+      ...aggregate('Total'),
+      scope: { predicate, disjuncts: splitScope(predicate, structuralDialect) },
+    };
+    const replaced = { ...table, aggregates: new Map([['Total', total]]) };
+    const compiled = compileQuery(select([ident('Total')], { where }), spec, structuralDialect, {
+      levelTable: (read) => {
+        expect(read.referencesOutsideFrom).toBe(true);
+        return new LevelTableReplacement(
+          replaced,
+          new Map(),
+          new Map(),
+          new Set([where.structuralKey]),
+          ScalarExpressions.NONE,
+        );
+      },
+    });
+    const entries = NodeRead.of(compiled as QuerySelectNode).node.body.with?.entries;
+    const source = entries?.find((entry) => entry.kind === 'cte')?.body.body;
+    expect(source?.kind === 'select' && source.body.where).toEqual(predicate);
   });
 
   test('promotes the aggregates of the replaced spec', () => {

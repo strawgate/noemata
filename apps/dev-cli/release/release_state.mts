@@ -1,8 +1,9 @@
 import { planBackports, type BackportPlan } from './backport_plan.mts';
 import { PUBLISHABLE } from './publishable_packages.mts';
-import { compareVersions, latestReleaseBranch } from './release_branches.mts';
+import { compareVersions, supportedReleaseBranches } from './release_branches.mts';
 import { ReleaseError } from './release_errors.mts';
 import { capture, run, succeeds } from './release_exec.mts';
+import { patchLabel, RELEASE_LABELS } from './release_labels.mts';
 import { mergedPullRequests, pullRequestsInto, type MergedPullRequest } from './release_github.mts';
 
 /** Fetches `main`, every release branch, and the tags from `origin`. */
@@ -18,9 +19,12 @@ export function fetchReleaseRefs(cwd: string): void {
   );
 }
 
-/** The release branch that receives patches; `undefined` before the first release. */
-export function patchBranch(cwd: string): string | undefined {
-  return latestReleaseBranch(
+/**
+ * The release branches on `origin` that receive patches, latest minor first.
+ * Empty before the first release.
+ */
+export function supportedBranches(cwd: string): string[] {
+  return supportedReleaseBranches(
     capture(
       'git',
       ['for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin/release'],
@@ -31,26 +35,48 @@ export function patchBranch(cwd: string): string | undefined {
   );
 }
 
+/** The release branch of the latest minor release; `undefined` before the first release. */
+export function latestBranch(cwd: string): string | undefined {
+  return supportedBranches(cwd)[0];
+}
+
 /**
- * The release branch a command works on: `requested`, or the branch that
- * receives patches.
+ * The release branch a command works on: `requested`, or the latest release
+ * branch.
  *
- * @throws {ReleaseError} when `origin` has no such branch.
+ * @throws {ReleaseError} when `origin` has no such branch or the branch receives no patches.
  */
 export function resolvePatchBranch(cwd: string, requested: string | undefined): string {
-  const base = requested ?? patchBranch(cwd);
+  const supported = supportedBranches(cwd);
+  const base = requested ?? supported[0];
   if (base === undefined) {
     throw new ReleaseError('`origin` has no `release/<major>.<minor>` branch.');
   }
   if (!succeeds('git', ['rev-parse', '--verify', '--quiet', `origin/${base}`], { cwd })) {
     throw new ReleaseError(`\`origin\` has no branch \`${base}\`.`);
   }
+  if (!supported.includes(base)) {
+    throw new ReleaseError(
+      `\`${base}\` receives no patches. Only ${supported.map((branch) => `\`${branch}\``).join(' and ')} do.`,
+    );
+  }
   return base;
 }
 
-/** Reads from GitHub which pull requests merged into `main` since `base` was cut are on it. */
+/**
+ * Reads from GitHub which pull requests merged into `main` since `base` was cut
+ * belong on `base`, and which are already included. Pull requests merged
+ * before the latest release branch was cut need the `patch` label. Later pull
+ * requests need the label for `base` (`patchLabel`).
+ */
 export function readBackportPlan(cwd: string, base: string): BackportPlan {
-  const cut = capture('git', ['merge-base', 'origin/main', `origin/${base}`], { cwd });
+  const latest = latestBranch(cwd);
+  if (latest === undefined) {
+    throw new ReleaseError('`origin` has no `release/<major>.<minor>` branch.');
+  }
+  const cutOf = (branch: string) =>
+    capture('git', ['merge-base', 'origin/main', `origin/${branch}`], { cwd });
+  const cut = cutOf(base);
   const since = capture('git', ['show', '--no-patch', '--format=%cs', cut], { cwd });
   // The position of each commit that `main` gained since the cut, oldest first.
   const onMain = new Map(
@@ -59,10 +85,14 @@ export function readBackportPlan(cwd: string, base: string): BackportPlan {
       .map((commit, index) => [commit, index] as const),
   );
   const position = ({ mergeCommit }: MergedPullRequest) => onMain.get(mergeCommit) ?? -1;
+  // -1 when `base` is the latest release branch.
+  const latestCut = base === latest ? -1 : (onMain.get(cutOf(latest)) ?? -1);
+  const label = patchLabel(base, latest);
   return planBackports({
     merged: mergedPullRequests(cwd, since)
       .filter((pullRequest) => position(pullRequest) !== -1)
       .sort((a, b) => position(a) - position(b)),
+    labelOf: (pullRequest) => (position(pullRequest) <= latestCut ? RELEASE_LABELS.patch : label),
     into: pullRequestsInto(cwd, base),
   });
 }

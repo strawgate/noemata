@@ -1,0 +1,397 @@
+{
+  "templates": {
+    "blocks": {
+      "kpis": {
+        "reference": {
+          "@block/context": {
+            "extend": {
+              "facts": {
+                "@expr/query": {
+                  "from": {
+                    "@expr/use": {
+                      "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                      "params": {
+                        "transform": {
+                          "expand": {
+                            "value": 0,
+                            "unit": "hours"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "select": [
+                    {
+                      "as": {
+                        "ThreadCount": "toUInt32(uniqExact(SessionId))",
+                        "ResponseCount": "toUInt32(count())",
+                        "Cost": "sum(ResponseCostUsd)",
+                        "Unpriced": "toUInt32(countIf(NOT IsPriced))",
+                        "Tokens": "sum(ResponseTokens)",
+                        "UnpricedLabel": "if(Unpriced = 0, '', concat(toString(Unpriced), ' responses have no price'))"
+                      }
+                    }
+                  ],
+                  "settings": {
+                    "clickhouse": {
+                      "query_plan_direct_read_from_text_index": 0
+                    }
+                  }
+                }
+              }
+            },
+            "@block/grid": {
+              "cols": 4,
+              "default_rows": 1,
+              "items": [
+                {
+                  "@block/stat": {
+                    "id": "user_cost",
+                    "title": "Cost",
+                    "from": "facts",
+                    "value": "Cost",
+                    "format": {
+                      "currency": "USD"
+                    },
+                    "label": {
+                      "@expr/get": "facts.UnpricedLabel"
+                    },
+                    "description": "Estimate from API list prices. ChatGPT sign-ins are not billed this amount."
+                  }
+                },
+                {
+                  "@block/stat": {
+                    "id": "user_threads",
+                    "title": "Threads",
+                    "from": "facts",
+                    "value": "ThreadCount",
+                    "format": {
+                      "number": {}
+                    }
+                  }
+                },
+                {
+                  "@block/stat": {
+                    "id": "user_responses",
+                    "title": "Responses",
+                    "from": "facts",
+                    "value": "ResponseCount",
+                    "format": {
+                      "number": {
+                        "compact": true
+                      }
+                    }
+                  }
+                },
+                {
+                  "@block/stat": {
+                    "id": "user_tokens",
+                    "title": "Tokens",
+                    "from": "facts",
+                    "value": "Tokens",
+                    "format": {
+                      "number": {
+                        "compact": true
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "cost": {
+        "reference": {
+          "@block/grid": {
+            "cols": 2,
+            "default_rows": 3,
+            "items": [
+              {
+                "@block/plot": {
+                  "bar_y": {
+                    "id": "user_cost_by_model",
+                    "from": {
+                      "@expr/query": {
+                        "from": {
+                          "query": {
+                            "from": {
+                              "@expr/use": {
+                                "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                                "params": {
+                                  "transform": {
+                                    "expand": {
+                                      "value": 0,
+                                      "unit": "hours"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "select": [
+                              "Timestamp",
+                              "ResponseCostUsd",
+                              {
+                                "as": {
+                                  "Name": "coalesce(nullif(Model, ''), 'unknown')"
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        "select": [
+                          "Name",
+                          {
+                            "as": {
+                              "Bucket": "toDateTime64(if(_time_end - _time_start > 172800000, toDateTime(toStartOfDay(Timestamp)), toStartOfHour(Timestamp)), 3)",
+                              "Cost": "sum(ResponseCostUsd)"
+                            }
+                          }
+                        ],
+                        "group_by": ["Bucket", "Name"],
+                        "order_by": {
+                          "by": {
+                            "Bucket": "asc"
+                          }
+                        },
+                        "settings": {
+                          "clickhouse": {
+                            "query_plan_direct_read_from_text_index": 0
+                          }
+                        }
+                      }
+                    },
+                    "x": "Bucket",
+                    "y": "Cost",
+                    "color": "Name",
+                    "scales": {
+                      "y": {
+                        "label": "Cost",
+                        "format": {
+                          "currency": "USD"
+                        }
+                      }
+                    },
+                    "empty": "No Codex responses in the window.",
+                    "title": "Estimated cost by model",
+                    "description": "Cost per hour, or per day for windows longer than two days, in UTC and stacked by model. Periods without usage are left out."
+                  }
+                }
+              },
+              {
+                "@block/table": {
+                  "id": "user_cost_by_repository",
+                  "from": {
+                    "@expr/query": {
+                      "from": {
+                        "@expr/use": {
+                          "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                          "params": {
+                            "transform": {
+                              "expand": {
+                                "value": 0,
+                                "unit": "hours"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "as": "response",
+                      "left_join": {
+                        "from": {
+                          "@expr/use": "@frames/@codex/codex.templates.json#/expr/thread_repositories"
+                        },
+                        "as": "thread",
+                        "on": "response.SessionId = thread.SessionId"
+                      },
+                      "select": [
+                        {
+                          "as": {
+                            "Name": "coalesce(nullif(thread.RepositoryName, ''), 'unknown')",
+                            "ThreadCount": "toUInt32(uniqExact(response.SessionId))",
+                            "ResponseCount": "toUInt32(count())",
+                            "Cost": "sum(response.ResponseCostUsd)",
+                            "Unpriced": "toUInt32(countIf(NOT response.IsPriced))"
+                          }
+                        }
+                      ],
+                      "group_by": "Name",
+                      "order_by": {
+                        "by": {
+                          "Cost": "desc"
+                        }
+                      },
+                      "limit": 50,
+                      "settings": {
+                        "clickhouse": {
+                          "query_plan_direct_read_from_text_index": 0
+                        }
+                      }
+                    }
+                  },
+                  "overflow": {
+                    "pagination": {
+                      "page_size": {
+                        "@expr/state": 6
+                      }
+                    }
+                  },
+                  "compact": true,
+                  "columns": [
+                    {
+                      "title": "Repository",
+                      "value": "Name"
+                    },
+                    {
+                      "title": "Threads",
+                      "value": "ThreadCount",
+                      "format": {
+                        "number": {}
+                      }
+                    },
+                    {
+                      "title": "Responses",
+                      "value": "ResponseCount",
+                      "format": {
+                        "number": {
+                          "compact": true
+                        }
+                      }
+                    },
+                    {
+                      "title": "Cost",
+                      "value": "Cost",
+                      "format": {
+                        "currency": "USD"
+                      }
+                    },
+                    {
+                      "title": "Unpriced",
+                      "value": "Unpriced",
+                      "format": {
+                        "number": {}
+                      }
+                    }
+                  ],
+                  "title": "Estimated cost by repository",
+                  "description": "The repository comes from the Git remote in the thread's transcript. `unknown` covers threads without a transcript, threads outside a Git repository, and transcripts stored under `redact_content`."
+                }
+              }
+            ]
+          }
+        }
+      },
+      "turns": {
+        "reference": {
+          "@block/table": {
+            "id": "user_turns",
+            "from": {
+              "@expr/query": {
+                "from": {
+                  "@expr/use": "@frames/@codex/codex.templates.json#/expr/explained_turns"
+                },
+                "select": [
+                  "SessionId",
+                  "TurnStart",
+                  "UserEmail",
+                  "TurnModel",
+                  "TurnRequestCount",
+                  "SubagentCount",
+                  "TurnCost",
+                  "TurnReasons"
+                ],
+                "order_by": {
+                  "by": {
+                    "TurnCost": "desc"
+                  }
+                },
+                "limit": 100
+              }
+            },
+            "defer": {
+              "titles": {
+                "from": {
+                  "@expr/use": "@frames/@codex/codex.templates.json#/expr/visible_thread_titles"
+                },
+                "on": "SessionId"
+              }
+            },
+            "overflow": {
+              "pagination": {
+                "page_size": {
+                  "@expr/state": 8
+                }
+              }
+            },
+            "row_trigger": {
+              "link": {
+                "route": {
+                  "route": "@codex/threads/{SessionId}",
+                  "params": {
+                    "SessionId": {
+                      "@expr/get": "SessionId"
+                    }
+                  }
+                }
+              }
+            },
+            "columns": [
+              {
+                "title": "Started",
+                "value": "TurnStart",
+                "format": "relative"
+              },
+              {
+                "title": "Thread",
+                "value": "Title"
+              },
+              {
+                "title": "Model",
+                "value": "TurnModel"
+              },
+              {
+                "title": "Requests",
+                "value": "TurnRequestCount",
+                "format": {
+                  "number": {}
+                }
+              },
+              {
+                "title": "Subagents",
+                "value": "SubagentCount",
+                "format": {
+                  "number": {}
+                }
+              },
+              {
+                "title": "Cost",
+                "value": "TurnCost",
+                "format": {
+                  "currency": "USD"
+                }
+              },
+              {
+                "title": "Why",
+                "value": "TurnReasons"
+              }
+            ],
+            "title": "Most expensive turns",
+            "description": "A turn includes one prompt and its requests, including subagents. Why lists cost drivers: at least 50 requests; subagents costing at least 25% of the turn; a cache rebuild after an hour idle when input and cache writes cost at least 40% of the turn; output costing at least 40% of the turn; or peak context of at least 200K tokens.",
+            "empty": "No turns in the window. Turn costs come from Codex transcripts."
+          }
+        }
+      },
+      "threads": {
+        "reference": {
+          "@block/use": {
+            "ref": "@frames/@codex/codex.templates.json#/block/threads_table",
+            "params": {
+              "page_size": 10,
+              "link_to_all": true
+            }
+          }
+        }
+      }
+    }
+  }
+}

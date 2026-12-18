@@ -7,9 +7,11 @@ import { parseArgs } from 'node:util';
 import { changelogSection } from './changelog_section.mts';
 import { preparePublicCommit } from './public_commit.mts';
 import { PUBLISHABLE, type PublishablePackage } from './publishable_packages.mts';
+import { compareVersions } from './release_branches.mts';
 import { releaseTitle } from './release_bumps.mts';
 import { ReleaseError } from './release_errors.mts';
 import { capture, run, succeeds } from './release_exec.mts';
+import { fetchReleaseRefs, latestBranch, supportedBranches } from './release_state.mts';
 import { RELEASE_BRANCH } from './snapshot_version.mts';
 
 /**
@@ -19,11 +21,18 @@ import { RELEASE_BRANCH } from './snapshot_version.mts';
  * The script creates a release commit in a clone of the public repository,
  * then packs packages whose versions are not on npm. Packing `noemata` signs
  * and notarizes the tray app. After confirmation, it uploads packages to the
- * `latest` dist-tag in dependency order, pushes the commit and package tags to
- * the public repository, and pushes the tags to the development repository.
- * Minor releases also create a `release/<major>.<minor>` branch in the
- * development repository. The script deploys the website to both Cloudflare
- * Pages projects and creates the `noemata` GitHub Release from its changelog.
+ * `latest` dist-tag in dependency order. It pushes the release commit to `main`
+ * and package tags to the public repository, then pushes the tags to the
+ * development repository. A minor release also creates a
+ * `release/<major>.<minor>` branch in the development repository. The script
+ * deploys the website to both Cloudflare Pages projects and creates the
+ * `noemata` GitHub Release from its changelog.
+ *
+ * A patch release of the earlier supported minor release, such as 0.2.3 after
+ * 0.3.0, uploads packages to the `release-<major>.<minor>` dist-tag and pushes
+ * the release commit to `release/<major>.<minor>` in the public repository.
+ * The script does not deploy the website. Its GitHub Release is not marked as
+ * the latest release.
  *
  * The script builds every package before uploading because npm versions cannot
  * be replaced. It pushes the public commit after the uploads. Completed steps
@@ -123,6 +132,26 @@ function pack(released: ReleasedPackage, clone: string, tarballs: string): strin
   return path.join(destination, tarball);
 }
 
+/**
+ * Returns the latest tag before `noemata.version` for the same minor release,
+ * such as `noemata@0.2.1` for version 0.2.2.
+ *
+ * @throws {ReleaseError} when the public repository has no such tag.
+ */
+function previousTag(tags: ReadonlySet<string>, noemata: ReleasedPackage): string {
+  const [major, minor] = noemata.version.split('.');
+  const previous = [...tags]
+    .filter((tag) => tag.startsWith(`noemata@${major}.${minor}.`))
+    .map((tag) => tag.slice('noemata@'.length))
+    .filter((version) => compareVersions(version, noemata.version) < 0)
+    .sort(compareVersions)
+    .at(-1);
+  if (previous === undefined) {
+    throw new ReleaseError(`${PUBLIC_REPOSITORY} has no earlier tag of noemata ${major}.${minor}.`);
+  }
+  return `noemata@${previous}`;
+}
+
 async function waitUntilVisible(packages: readonly ReleasedPackage[]): Promise<void> {
   const deadline = Date.now() + VISIBILITY_TIMEOUT_MS;
   let waiting = packages.filter((released) => !isPublished(released));
@@ -165,7 +194,17 @@ async function publish(): Promise<void> {
     );
   }
 
-  run('git', ['fetch', '--tags', 'origin', base], here);
+  fetchReleaseRefs(rootDir);
+  if (RELEASE_BRANCH.test(base) && !supportedBranches(rootDir).includes(base)) {
+    throw new ReleaseError(`\`${base}\` receives no patches.`);
+  }
+  /** The `<major>.<minor>` of a patch release of the earlier supported minor release. */
+  const earlierMinor =
+    RELEASE_BRANCH.test(base) && base !== latestBranch(rootDir)
+      ? base.slice('release/'.length)
+      : undefined;
+  const distTag = earlierMinor === undefined ? 'latest' : `release-${earlierMinor}`;
+  const publicBranch = earlierMinor === undefined ? 'main' : base;
   const releaseCommit = capture('git', ['rev-parse', `origin/${base}`], here);
   const at = (file: string) => capture('git', ['show', `${releaseCommit}:${file}`], here);
   const pendingChangesets = capture(
@@ -246,6 +285,9 @@ async function publish(): Promise<void> {
     clone,
     source: rootDir,
     releaseCommit,
+    branch: publicBranch,
+    fallbackParent:
+      earlierMinor === undefined ? 'origin/main' : `refs/tags/${previousTag(publicTags, noemata)}`,
     message: `Release ${title}`,
   });
   say(
@@ -268,7 +310,7 @@ async function publish(): Promise<void> {
           tarball,
           '--dry-run',
           '--tag',
-          'latest',
+          distTag,
           '--access',
           'public',
           '--no-git-checks',
@@ -277,14 +319,19 @@ async function publish(): Promise<void> {
       );
       say(`Packed ${released.tag}: ${tarball}`);
     }
-    run('pnpm', ['--filter', WEBSITE, 'build'], { cwd: clone });
+    if (earlierMinor === undefined) {
+      run('pnpm', ['--filter', WEBSITE, 'build'], { cwd: clone });
+    }
     say(
       'Dry run complete. A release would:\n' +
         `  upload ${unpublished.map(({ tag }) => tag).join(', ') || 'no package'}\n` +
-        `  ${publicCommit.pushed ? 'push no commit' : `push ${publicCommit.commit.slice(0, 12)} to ${PUBLIC_REPOSITORY}`}\n` +
+        `  ${publicCommit.pushed ? 'push no commit' : `push ${publicCommit.commit.slice(0, 12)} to ${publicBranch} of ${PUBLIC_REPOSITORY}`}\n` +
         `  tag ${missingPublicTags.map(({ tag }) => tag).join(', ') || 'nothing'} in ${PUBLIC_REPOSITORY}\n` +
         `  tag ${missingDevelopmentTags.map(({ tag }) => tag).join(', ') || 'nothing'} in ${development}\n` +
-        `  deploy the website with ${WEBSITE_DEPLOYS.join(' and ')}`,
+        `  upload to the \`${distTag}\` dist-tag\n` +
+        (earlierMinor === undefined
+          ? `  deploy the website with ${WEBSITE_DEPLOYS.join(' and ')}`
+          : '  deploy no website'),
     );
     return;
   }
@@ -300,7 +347,7 @@ async function publish(): Promise<void> {
     }
   }
   for (const [released, tarball] of tarballs) {
-    run('pnpm', ['publish', tarball, '--tag', 'latest', '--access', 'public', '--no-git-checks'], {
+    run('pnpm', ['publish', tarball, '--tag', distTag, '--access', 'public', '--no-git-checks'], {
       cwd: work,
     });
     uploaded.add(released.tag);
@@ -308,13 +355,14 @@ async function publish(): Promise<void> {
   }
 
   if (!publicCommit.pushed) {
-    const ahead = capture('git', ['rev-list', '--parents', `origin/main..${publicCommit.commit}`], {
-      cwd: clone,
-    });
-    const tip = capture('git', ['rev-parse', 'origin/main'], { cwd: clone });
-    if (ahead !== `${publicCommit.commit} ${tip}`) {
+    const ahead = capture(
+      'git',
+      ['rev-list', '--parents', `${publicCommit.parent}..${publicCommit.commit}`],
+      { cwd: clone },
+    );
+    if (ahead !== `${publicCommit.commit} ${publicCommit.parent}`) {
       throw new ReleaseError(
-        `Refusing to push: ${publicCommit.commit} is not one commit on top of origin/main of ${PUBLIC_REPOSITORY}.`,
+        `Refusing to push: ${publicCommit.commit} is not one commit on top of ${publicCommit.parent} in ${PUBLIC_REPOSITORY}.`,
       );
     }
   }
@@ -327,7 +375,7 @@ async function publish(): Promise<void> {
     'git',
     [
       ...['push', '--no-verify', 'origin'],
-      ...(publicCommit.pushed ? [] : [`${publicCommit.commit}:refs/heads/main`]),
+      ...(publicCommit.pushed ? [] : [`${publicCommit.commit}:refs/heads/${publicBranch}`]),
       ...missingPublicTags.map(({ tag }) => `refs/tags/${tag}`),
     ],
     { cwd: clone },
@@ -357,8 +405,10 @@ async function publish(): Promise<void> {
     }
   }
 
-  for (const deploy of WEBSITE_DEPLOYS) {
-    run('pnpm', ['--filter', WEBSITE, deploy], { cwd: clone });
+  if (earlierMinor === undefined) {
+    for (const deploy of WEBSITE_DEPLOYS) {
+      run('pnpm', ['--filter', WEBSITE, deploy], { cwd: clone });
+    }
   }
 
   if (!succeeds('gh', ['release', 'view', noemata.tag, '--repo', PUBLIC_REPOSITORY], here)) {
@@ -372,6 +422,7 @@ async function publish(): Promise<void> {
       [
         ...['release', 'create', noemata.tag, '--repo', PUBLIC_REPOSITORY, '--verify-tag'],
         ...['--title', `noemata ${noemata.version}`, '--notes-file', notes],
+        ...(earlierMinor === undefined ? [] : ['--latest=false']),
       ],
       here,
     );
@@ -383,8 +434,12 @@ async function publish(): Promise<void> {
     `Released ${title}.\n` +
       (releaseBranch !== undefined
         ? `- Add \`${noemata.tag}\` to \`sources\` in apps/noemata-cli/src/upgrade/testing/history_rehearsal.ts.\n`
-        : '- Run `pnpm release:forward-port` and merge its pull request.\n') +
-      `- Roll the demo out with \`./deploy.sh gke ${noemata.tag}\` in noemata-demo.`,
+        : earlierMinor === undefined
+          ? '- Run `pnpm release:forward-port` and merge its pull request.\n'
+          : '') +
+      (earlierMinor === undefined
+        ? `- Roll the demo out with \`./deploy.sh gke ${noemata.tag}\` in noemata-demo.`
+        : `- The demo stays on the latest minor release.`),
   );
 }
 

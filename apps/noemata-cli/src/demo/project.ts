@@ -130,6 +130,7 @@ export function demoProjectConfig(
     collect: {
       collector: { binary: {} },
       schema: { noemata: { default_retention: DEMO_DEFAULT_RETENTION } },
+      signals: { profiles: true },
     },
     fs: { local: {} },
     app: { local: { port: 'auto', tls } },

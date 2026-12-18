@@ -24,6 +24,7 @@ export const PACK_TABLES: readonly CollectorTable[] = [
   'otel_metrics_gauge',
   'otel_metrics_sum',
   'otel_metrics_histogram',
+  'otel_profiles',
 ];
 
 const PACK_TABLE_NAMES: ReadonlySet<string> = new Set(PACK_TABLES);

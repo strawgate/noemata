@@ -19,7 +19,7 @@ engine.plan(engine.compileStatement(instance, query, context, options))
       ├─ levelSpec(view, shape, dialect)  the level's view spec, with stored columns
       ├─ TemplateLevels / mapNestedLevels nested and subquery levels
       ├─ levelTable (RollupRouting)       the rollup read of a level's sole table
-      └─ assembly → fusion
+      └─ assembly
 └─ compiledPlan                           print the compiled tree, bind the parameters
 ```
 
@@ -58,6 +58,11 @@ is kept on the leaf's `QuerySyntax`.
 The analysis functions (`referencedTables`, `levelReferences`, `freeNames`, `expressionFacts`)
 walk the nodes on each call and keep nothing on them. Each compile computes the level mapping, the
 sole `FROM` table, reachability and the narrowing of each level.
+
+A `ViewExpressionScalarNode` keeps the expression facts, column paths and referenced names for its
+dialect. Each table resolves self-references and classifies row and aggregate scalars under the
+names it declares. Rollup matching and scan narrowing share the check for references to the table
+outside `FROM` on `LevelTableRead`. A rewrite that changes the select requires a fresh check.
 
 ### 3.3 Route
 

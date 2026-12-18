@@ -16,8 +16,22 @@ export function applyColorScale(
   options: Record<string, unknown>,
 ): (value: unknown) => string | undefined {
   const scale = Plot.scale({ color: options as Plot.ScaleOptions });
-  return (value) => scale.apply(value) as string | undefined;
+  // Quantitative scales coerce with unary `+`, which throws on the `bigint`
+  // Arrow returns for 64-bit integers. An ordinal scale matches the raw value.
+  const { type } = scale;
+  const quantitative = typeof type === 'string' && !ORDINAL_SCALE_TYPES.has(type);
+  return (value) =>
+    scale.apply(quantitative && typeof value === 'bigint' ? Number(value) : value) as
+      string | undefined;
 }
+
+const ORDINAL_SCALE_TYPES = new Set<string>([
+  'ordinal',
+  'categorical',
+  'point',
+  'band',
+  'identity',
+]);
 
 /** Default sequential scheme for an inferred continuous colour channel. */
 export const CONTINUOUS_DEFAULT_SCHEME = 'blues';

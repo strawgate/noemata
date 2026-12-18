@@ -10,4 +10,5 @@ export const EXPORTER_TABLES = [
   'otel_metrics_histogram',
   'otel_metrics_exponential_histogram',
   'otel_metrics_summary',
+  'otel_profiles',
 ] as const;

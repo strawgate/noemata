@@ -18,4 +18,14 @@ describe('applyColorScale', () => {
     expect(apply('fable')).toBe(categoricalColorValue(0));
     expect(apply('opus')).toBe(categoricalColorValue(1));
   });
+
+  it('maps a 64-bit integer as its number on a quantitative scale', () => {
+    const apply = applyColorScale({ type: 'linear', domain: [0, 10], scheme: 'blues' });
+    expect([0n, 5n, 10n].map(apply)).toEqual([0, 5, 10].map(apply));
+  });
+
+  it('matches a 64-bit integer by identity on an ordinal scale', () => {
+    const apply = applyColorScale({ type: 'ordinal', domain: [7n, 9n], range: ['#00f', '#f00'] });
+    expect([apply(7n), apply(9n)]).toEqual(['#00f', '#f00']);
+  });
 });

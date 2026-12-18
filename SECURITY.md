@@ -10,7 +10,7 @@ We acknowledge reports and coordinate a fix and disclosure date with you through
 
 ## Supported versions
 
-The latest minor release of `noemata` receives security fixes as patch releases. Earlier minor releases and `noemata@canary` builds don't receive fixes; upgrade to the latest release.
+The two latest minor releases of `noemata` receive security fixes as patch releases. Older minor releases and `noemata@canary` builds don't receive fixes; upgrade to a supported release.
 
 ## Scope
 

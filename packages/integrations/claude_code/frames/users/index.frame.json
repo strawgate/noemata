@@ -2,7 +2,7 @@
   "view": {
     "imports": {
       "@claude_code/views/logs": {
-        "tables": ["events", "transcripts", "llm_requests", "app_logs", "k8s_events"]
+        "tables": ["events", "sessions", "transcripts", "llm_requests", "app_logs", "k8s_events"]
       },
       "@claude_code/views/spans": {
         "tables": [

@@ -3,11 +3,47 @@
     "blocks": {
       "conversation": {
         "reference": {
-          "@block/panel": {
-            "title": "Conversation",
-            "description": "The transcript, reconstructed from the on-disk session logs.",
-            "height": "auto",
-            "@block/use": "@frames/@claude_code/sessions/session.templates.json#/block/thread"
+          "@block/context": {
+            "extend": {
+              "conversation_state": {
+                "@expr/unbound_query": {
+                  "from": "sessions",
+                  "select": ["ConversationState"],
+                  "where": "SessionId = {SessionId:String}"
+                }
+              }
+            },
+            "@block/panel": {
+              "title": "Conversation",
+              "description": "The transcript, reconstructed from the on-disk session logs.",
+              "height": "auto",
+              "@block/case": {
+                "lookup": {
+                  "from": {
+                    "@expr/get": "conversation_state.ConversationState"
+                  },
+                  "cases": {
+                    "not_collected": {
+                      "@block/text": {
+                        "text": "No transcript was collected for this session in the window. The conversation comes from the transcript file on the machine that ran Claude Code, which only a Noemata collector on that machine reads.",
+                        "size": "sm",
+                        "color": "muted"
+                      }
+                    },
+                    "redacted": {
+                      "@block/text": {
+                        "text": "The text of this conversation was removed before storage because claude_code.redact_content is on.",
+                        "size": "sm",
+                        "color": "muted"
+                      }
+                    }
+                  },
+                  "default": {
+                    "@block/use": "@frames/@claude_code/sessions/session.templates.json#/block/thread"
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -127,22 +163,35 @@
                     },
                     "@block/case": {
                       "lookup": {
-                        "from": { "@expr/get": "share_view" },
+                        "from": {
+                          "@expr/get": "share_view"
+                        },
                         "cases": {
                           "Treemap": {
                             "@block/treemap": {
-                              "from": { "@expr/use": "#/expr/token_breakdown" },
+                              "from": {
+                                "@expr/use": "#/expr/token_breakdown"
+                              },
                               "group": "Kind",
                               "value": "Tokens",
                               "scales": {
-                                "value": { "format": { "number": { "compact": true } } }
+                                "value": {
+                                  "format": {
+                                    "number": {
+                                      "compact": true
+                                    }
+                                  }
+                                }
                               },
                               "title": "Token breakdown",
                               "description": "Where the tokens went — cache reads dominate healthy long sessions.",
                               "id": "session_token_breakdown_treemap",
                               "aside": {
                                 "@block/switch": {
-                                  "share_view": { "Pie": "Pie", "Treemap": "Treemap" }
+                                  "share_view": {
+                                    "Pie": "Pie",
+                                    "Treemap": "Treemap"
+                                  }
                                 }
                               }
                             }
@@ -152,17 +201,28 @@
                           "@block/arc": {
                             "donut": {
                               "id": "session_token_breakdown_donut",
-                              "from": { "@expr/use": "#/expr/token_breakdown" },
+                              "from": {
+                                "@expr/use": "#/expr/token_breakdown"
+                              },
                               "group": "Kind",
                               "value": "Tokens",
                               "scales": {
-                                "value": { "format": { "number": { "compact": true } } }
+                                "value": {
+                                  "format": {
+                                    "number": {
+                                      "compact": true
+                                    }
+                                  }
+                                }
                               },
                               "title": "Token breakdown",
                               "description": "Where the tokens went — cache reads dominate healthy long sessions.",
                               "aside": {
                                 "@block/switch": {
-                                  "share_view": { "Pie": "Pie", "Treemap": "Treemap" }
+                                  "share_view": {
+                                    "Pie": "Pie",
+                                    "Treemap": "Treemap"
+                                  }
                                 }
                               }
                             }
@@ -188,23 +248,36 @@
                     },
                     "@block/case": {
                       "lookup": {
-                        "from": { "@expr/get": "share_view" },
+                        "from": {
+                          "@expr/get": "share_view"
+                        },
                         "cases": {
                           "Treemap": {
                             "@block/treemap": {
-                              "from": { "@expr/use": "#/expr/model_cost_breakdown" },
+                              "from": {
+                                "@expr/use": "#/expr/model_cost_breakdown"
+                              },
                               "group": "ModelShort",
                               "value": "Cost",
                               "scales": {
-                                "color": { "share": "model" },
-                                "value": { "format": { "currency": "USD" } }
+                                "color": {
+                                  "share": "model"
+                                },
+                                "value": {
+                                  "format": {
+                                    "currency": "USD"
+                                  }
+                                }
                               },
                               "title": "Cost by model",
                               "description": "Share of spend per model in this session.",
                               "id": "session_model_cost_treemap",
                               "aside": {
                                 "@block/switch": {
-                                  "share_view": { "Pie": "Pie", "Treemap": "Treemap" }
+                                  "share_view": {
+                                    "Pie": "Pie",
+                                    "Treemap": "Treemap"
+                                  }
                                 }
                               }
                             }
@@ -214,18 +287,29 @@
                           "@block/arc": {
                             "donut": {
                               "id": "session_model_cost_donut",
-                              "from": { "@expr/use": "#/expr/model_cost_breakdown" },
+                              "from": {
+                                "@expr/use": "#/expr/model_cost_breakdown"
+                              },
                               "group": "ModelShort",
                               "value": "Cost",
                               "scales": {
-                                "color": { "share": "model" },
-                                "value": { "format": { "currency": "USD" } }
+                                "color": {
+                                  "share": "model"
+                                },
+                                "value": {
+                                  "format": {
+                                    "currency": "USD"
+                                  }
+                                }
                               },
                               "title": "Cost by model",
                               "description": "Share of spend per model in this session.",
                               "aside": {
                                 "@block/switch": {
-                                  "share_view": { "Pie": "Pie", "Treemap": "Treemap" }
+                                  "share_view": {
+                                    "Pie": "Pie",
+                                    "Treemap": "Treemap"
+                                  }
                                 }
                               }
                             }
@@ -257,7 +341,9 @@
             },
             "@block/case": {
               "lookup": {
-                "from": { "@expr/get": "trajectory_x" },
+                "from": {
+                  "@expr/get": "trajectory_x"
+                },
                 "cases": {
                   "Per turn": {
                     "@block/plot": {
@@ -289,26 +375,52 @@
                                   "Turn": "toFloat64(row_number() OVER (ORDER BY TurnStart ASC))",
                                   "CumulativeCost": [
                                     "sum(TurnCost)",
-                                    { "over": { "order_by": { "by": { "TurnStart": "asc" } } } }
+                                    {
+                                      "over": {
+                                        "order_by": {
+                                          "by": {
+                                            "TurnStart": "asc"
+                                          }
+                                        }
+                                      }
+                                    }
                                   ]
                                 }
                               }
                             ],
-                            "order_by": { "by": { "TurnStart": "asc" } }
+                            "order_by": {
+                              "by": {
+                                "TurnStart": "asc"
+                              }
+                            }
                           }
                         },
                         "x": "Turn",
                         "y": "CumulativeCost",
                         "curve": "step-after",
                         "scales": {
-                          "y": { "label": "Cost", "format": { "currency": "USD" } },
-                          "x": { "label": "Turn", "format": { "number": {} }, "interval": 1 }
+                          "y": {
+                            "label": "Cost",
+                            "format": {
+                              "currency": "USD"
+                            }
+                          },
+                          "x": {
+                            "label": "Turn",
+                            "format": {
+                              "number": {}
+                            },
+                            "interval": 1
+                          }
                         },
                         "title": "Cumulative cost",
                         "description": "Cumulative API spend after each user prompt, from `api_request` events.",
                         "aside": {
                           "@block/switch": {
-                            "trajectory_x": { "Over time": "Over time", "Per turn": "Per turn" }
+                            "trajectory_x": {
+                              "Over time": "Over time",
+                              "Per turn": "Per turn"
+                            }
                           }
                         }
                       }
@@ -328,25 +440,47 @@
                               "as": {
                                 "CumulativeCost": [
                                   "sum(ApiCost)",
-                                  { "over": { "order_by": { "by": { "Timestamp": "asc" } } } }
+                                  {
+                                    "over": {
+                                      "order_by": {
+                                        "by": {
+                                          "Timestamp": "asc"
+                                        }
+                                      }
+                                    }
+                                  }
                                 ]
                               }
                             }
                           ],
                           "where": "SessionId = {SessionId:String}",
-                          "order_by": { "by": { "Timestamp": "asc" } },
+                          "order_by": {
+                            "by": {
+                              "Timestamp": "asc"
+                            }
+                          },
                           "limit": 5000
                         }
                       },
                       "x": "Timestamp",
                       "y": "CumulativeCost",
                       "curve": "step-after",
-                      "scales": { "y": { "label": "Cost", "format": { "currency": "USD" } } },
+                      "scales": {
+                        "y": {
+                          "label": "Cost",
+                          "format": {
+                            "currency": "USD"
+                          }
+                        }
+                      },
                       "title": "Cumulative cost",
                       "description": "Cumulative API spend across the session, calculated from `api_request` events.",
                       "aside": {
                         "@block/switch": {
-                          "trajectory_x": { "Over time": "Over time", "Per turn": "Per turn" }
+                          "trajectory_x": {
+                            "Over time": "Over time",
+                            "Per turn": "Per turn"
+                          }
                         }
                       }
                     }
@@ -354,140 +488,6 @@
                 }
               }
             }
-          }
-        }
-      },
-      "usage_trajectory": {
-        "reference": {
-          "@block/grid": {
-            "cols": 2,
-            "default_rows": 3,
-            "items": [
-              {
-                "@block/use": "@frames/@claude_code/sessions/session.templates.json#/block/cumulative_cost"
-              },
-              {
-                "@block/context": {
-                  "extend": {
-                    "trajectory_x": {
-                      "@expr/local_state": {
-                        "key": "session_trajectory_x",
-                        "schema": {
-                          "type": "string",
-                          "enum": ["Over time", "Per turn"]
-                        },
-                        "defaults": "Over time"
-                      }
-                    }
-                  },
-                  "@block/case": {
-                    "lookup": {
-                      "from": { "@expr/get": "trajectory_x" },
-                      "cases": {
-                        "Per turn": {
-                          "@block/plot": {
-                            "line_y": {
-                              "id": "session_context_per_request_per_turn",
-                              "from": {
-                                "@expr/unbound_query": {
-                                  "from": {
-                                    "unbound_query": {
-                                      "from": "llm_requests",
-                                      "select": [
-                                        "PromptId",
-                                        {
-                                          "as": {
-                                            "TurnStart": "min(Timestamp)",
-                                            "TurnCost": "sum(ApiCost)",
-                                            "PeakContext": "max(coalesce(ApiInputTokens, 0) + coalesce(ApiCacheReadTokens, 0) + coalesce(ApiCacheCreationTokens, 0))"
-                                          }
-                                        }
-                                      ],
-                                      "where": "SessionId = {SessionId:String} AND PromptId != ''",
-                                      "group_by": "PromptId"
-                                    }
-                                  },
-                                  "select": [
-                                    "TurnStart",
-                                    {
-                                      "as": {
-                                        "Turn": "toFloat64(row_number() OVER (ORDER BY TurnStart ASC))",
-                                        "PeakContext": "PeakContext"
-                                      }
-                                    }
-                                  ],
-                                  "order_by": { "by": { "TurnStart": "asc" } }
-                                }
-                              },
-                              "x": "Turn",
-                              "y": "PeakContext",
-                              "curve": "step-after",
-                              "scales": {
-                                "y": {
-                                  "label": "Context tokens",
-                                  "format": { "number": { "compact": true } }
-                                },
-                                "x": { "label": "Turn", "format": { "number": {} }, "interval": 1 }
-                              },
-                              "title": "Context per turn",
-                              "description": "Largest prompt-side context (input + cache read + cache write) carried by a request during each user prompt.",
-                              "aside": {
-                                "@block/switch": {
-                                  "trajectory_x": {
-                                    "Over time": "Over time",
-                                    "Per turn": "Per turn"
-                                  }
-                                }
-                              }
-                            }
-                          }
-                        }
-                      },
-                      "default": {
-                        "@block/plot": {
-                          "line_y": {
-                            "id": "session_context_per_request",
-                            "from": {
-                              "@expr/unbound_query": {
-                                "from": "llm_requests",
-                                "select": [
-                                  "Timestamp",
-                                  {
-                                    "as": {
-                                      "ContextTokens": "coalesce(ApiInputTokens, 0) + coalesce(ApiCacheReadTokens, 0) + coalesce(ApiCacheCreationTokens, 0)"
-                                    }
-                                  },
-                                  "QuerySource"
-                                ],
-                                "order_by": { "by": { "Timestamp": "asc" } },
-                                "limit": 5000
-                              }
-                            },
-                            "x": "Timestamp",
-                            "y": "ContextTokens",
-                            "curve": "step-after",
-                            "color": "QuerySource",
-                            "scales": {
-                              "y": {
-                                "label": "Context tokens",
-                                "format": { "number": { "compact": true } }
-                              }
-                            },
-                            "title": "Context per request",
-                            "description": "Prompt-side tokens (input + cache read + cache write) carried by each API call. Cliffs mark compaction or a fresh start.",
-                            "aside": {
-                              "@block/switch": {
-                                "trajectory_x": { "Over time": "Over time", "Per turn": "Per turn" }
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            ]
           }
         }
       },
@@ -672,46 +672,6 @@
             "compact": true,
             "title": "Models",
             "description": "Cost, tokens, and cache efficiency per model."
-          }
-        }
-      },
-      "usage_body": {
-        "reference": {
-          "@block/column": {
-            "items": [
-              {
-                "@block/use": {
-                  "ref": "@frames/@claude_code/sessions/session.templates.json#/block/usage_kpis",
-                  "id": "usage_kpis"
-                }
-              },
-              {
-                "@block/use": {
-                  "ref": "@frames/@claude_code/sessions/session.templates.json#/block/usage_trajectory",
-                  "id": "usage_trajectory"
-                }
-              },
-              {
-                "@block/grid": {
-                  "cols": 2,
-                  "default_rows": 3,
-                  "items": [
-                    {
-                      "@block/use": {
-                        "ref": "@frames/@claude_code/sessions/session.templates.json#/block/usage_attribution",
-                        "id": "usage_attribution"
-                      }
-                    },
-                    {
-                      "@block/use": {
-                        "ref": "@frames/@claude_code/sessions/session.templates.json#/block/usage_models",
-                        "id": "usage_models"
-                      }
-                    }
-                  ]
-                }
-              }
-            ]
           }
         }
       },
@@ -1734,6 +1694,543 @@
                   "title": "Linked spans",
                   "description": "Spans from other services that link to this session's tool calls. Tool and Input identify the call that started each span. Click a row to open its trace.",
                   "empty": "No span from another service links to a tool call of this session."
+                }
+              }
+            ]
+          }
+        }
+      },
+      "cost_detail": {
+        "reference": {
+          "@block/context": {
+            "extend": {
+              "cost_bounds": {
+                "@expr/unbound_query": {
+                  "from": "llm_requests",
+                  "select": [
+                    {
+                      "as": {
+                        "WindowStart": "toFloat64(toUnixTimestamp(coalesce(minOrNull(Timestamp), now()) - INTERVAL 1 HOUR)) * 1000",
+                        "WindowEnd": "toFloat64(toUnixTimestamp(coalesce(maxOrNull(Timestamp), now()) + INTERVAL 1 MINUTE)) * 1000"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "block": {
+              "@block/context": {
+                "extend": {
+                  "_timerange": {
+                    "@expr/spread": [
+                      {
+                        "@expr/object": {
+                          "key": "start",
+                          "value": {
+                            "@expr/get": "cost_bounds.WindowStart"
+                          }
+                        }
+                      },
+                      {
+                        "@expr/object": {
+                          "key": "end",
+                          "value": {
+                            "@expr/get": "cost_bounds.WindowEnd"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "session_turns": {
+                    "@expr/query": {
+                      "from": {
+                        "@expr/use": "@frames/@claude_code/claude_code.templates.json#/expr/explained_turns"
+                      },
+                      "select": [
+                        "*",
+                        {
+                          "as": {
+                            "TurnNumber": "toFloat64(row_number() OVER (ORDER BY TurnStart))"
+                          }
+                        }
+                      ],
+                      "order_by": {
+                        "by": {
+                          "TurnStart": "asc"
+                        }
+                      },
+                      "limit": 1000
+                    }
+                  },
+                  "context_scope": {
+                    "@expr/local_state": {
+                      "key": "session_context_scope",
+                      "schema": {
+                        "type": "string",
+                        "enum": ["Main conversation", "With subagents"]
+                      },
+                      "defaults": "Main conversation"
+                    }
+                  },
+                  "session_requests": {
+                    "@expr/query": {
+                      "from": {
+                        "query": {
+                          "from": {
+                            "@expr/use": "@frames/@claude_code/claude_code.templates.json#/expr/conversation_requests"
+                          },
+                          "where": {
+                            "@expr/case": {
+                              "lookup": {
+                                "from": {
+                                  "@expr/get": "context_scope"
+                                },
+                                "cases": {
+                                  "With subagents": "1 = 1"
+                                },
+                                "default": "RequestClass = 'main'"
+                              }
+                            }
+                          },
+                          "select": [
+                            "*",
+                            {
+                              "as": {
+                                "RequestNumber": "toFloat64(row_number() OVER (ORDER BY Timestamp))"
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "select": [
+                        "RequestNumber",
+                        "PromptTokens",
+                        "CacheOutcome",
+                        {
+                          "as": {
+                            "RequestSource": "if(RequestClass = 'agent', 'subagent', 'main conversation')",
+                            "ContextSeries": "AgentId"
+                          }
+                        }
+                      ],
+                      "order_by": {
+                        "by": {
+                          "RequestNumber": "asc"
+                        }
+                      },
+                      "limit": 5000
+                    }
+                  }
+                },
+                "@block/column": {
+                  "items": [
+                    {
+                      "@block/grid": {
+                        "cols": 2,
+                        "default_rows": 4,
+                        "items": [
+                          {
+                            "@block/plot": {
+                              "bar_y": {
+                                "id": "session_cost_by_turn",
+                                "from": "session_turns",
+                                "x": "TurnNumber",
+                                "y": ["CacheReadCost", "CacheWriteCost", "InputCost", "OutputCost"],
+                                "label": ["cache read", "cache write", "uncached input", "output"],
+                                "empty": "No API request events for this session.",
+                                "scales": {
+                                  "x": {
+                                    "label": "Turn"
+                                  },
+                                  "y": {
+                                    "label": "Cost",
+                                    "format": {
+                                      "currency": "USD"
+                                    }
+                                  }
+                                },
+                                "title": "Cost by turn",
+                                "description": "One bar per prompt, including its subagents, split by token type. Select a turn below to see its requests and cost drivers."
+                              }
+                            }
+                          },
+                          {
+                            "@block/plot": {
+                              "line_y": {
+                                "id": "session_context_per_request",
+                                "from": "session_requests",
+                                "x": "RequestNumber",
+                                "y": "PromptTokens",
+                                "color": "RequestSource",
+                                "z": "ContextSeries",
+                                "curve": "step-after",
+                                "empty": "No API request events for this session.",
+                                "annotations": [
+                                  {
+                                    "point": {
+                                      "from": {
+                                        "@expr/query": {
+                                          "from": "session_requests",
+                                          "where": "CacheOutcome = 'compacted'",
+                                          "select": ["RequestNumber"]
+                                        }
+                                      },
+                                      "x": "RequestNumber",
+                                      "line": {
+                                        "literal": "dashed"
+                                      },
+                                      "color": {
+                                        "severity": {
+                                          "literal": "info"
+                                        }
+                                      }
+                                    }
+                                  }
+                                ],
+                                "scales": {
+                                  "x": {
+                                    "label": "Request",
+                                    "format": {
+                                      "number": {}
+                                    },
+                                    "interval": 1
+                                  },
+                                  "y": {
+                                    "label": "Context tokens",
+                                    "format": {
+                                      "number": {
+                                        "compact": true
+                                      }
+                                    }
+                                  }
+                                },
+                                "title": "Context per request",
+                                "description": "Context tokens for each main-conversation request, in order. A dashed line marks the first request after compaction. Prompt suggestions and compaction requests are excluded because they repeat the main context.",
+                                "aside": {
+                                  "@block/switch": {
+                                    "context_scope": {
+                                      "Main conversation": "Main conversation",
+                                      "With subagents": "With subagents"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "@block/table": {
+                        "id": "session_turn_table",
+                        "from": {
+                          "@expr/query": {
+                            "from": "session_turns",
+                            "order_by": {
+                              "by": {
+                                "TurnCost": "desc"
+                              }
+                            }
+                          }
+                        },
+                        "empty": "No API request events for this session.",
+                        "overflow": {
+                          "pagination": {
+                            "page_size": {
+                              "@expr/state": 8
+                            }
+                          }
+                        },
+                        "row_trigger": {
+                          "click": {
+                            "@block/drawer": {
+                              "title": {
+                                "@expr/handlebars": "Turn {{TurnNumber}}"
+                              },
+                              "size": "xl",
+                              "@block/table": {
+                                "id": "turn_requests",
+                                "compact": true,
+                                "from": {
+                                  "@expr/query": {
+                                    "from": {
+                                      "@expr/use": "@frames/@claude_code/claude_code.templates.json#/expr/conversation_requests"
+                                    },
+                                    "where": "PromptId = {PromptId:String}",
+                                    "select": [
+                                      "Timestamp",
+                                      "ModelFamily",
+                                      "RequestClass",
+                                      "PromptTokens",
+                                      "RebuildCost",
+                                      {
+                                        "as": {
+                                          "Cache": "multiIf(CacheOutcome = 'miss', 'missed', CacheOutcome = 'compacted', 'rebuilt after compaction', CacheOutcome = 'first', 'first request', 'hit')",
+                                          "RequestCost": "ApiCost"
+                                        }
+                                      }
+                                    ],
+                                    "order_by": {
+                                      "by": {
+                                        "Timestamp": "asc"
+                                      }
+                                    },
+                                    "limit": 1000
+                                  }
+                                },
+                                "columns": [
+                                  {
+                                    "title": "Time",
+                                    "value": "Timestamp",
+                                    "format": "relative"
+                                  },
+                                  {
+                                    "title": "Model",
+                                    "value": "ModelFamily"
+                                  },
+                                  {
+                                    "title": "Source",
+                                    "value": "RequestClass"
+                                  },
+                                  {
+                                    "title": "Context",
+                                    "value": "PromptTokens",
+                                    "format": {
+                                      "number": {
+                                        "compact": true
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "title": "Cache",
+                                    "value": "Cache"
+                                  },
+                                  {
+                                    "title": "Extra cost",
+                                    "value": "RebuildCost",
+                                    "format": {
+                                      "currency": "USD"
+                                    }
+                                  },
+                                  {
+                                    "title": "Cost",
+                                    "value": "RequestCost",
+                                    "format": {
+                                      "currency": "USD"
+                                    }
+                                  }
+                                ],
+                                "title": "Requests",
+                                "description": "Conversation requests of this turn, in order."
+                              }
+                            }
+                          }
+                        },
+                        "columns": [
+                          {
+                            "title": "Turn",
+                            "value": "TurnNumber",
+                            "format": {
+                              "number": {}
+                            }
+                          },
+                          {
+                            "title": "Started",
+                            "value": "TurnStart",
+                            "format": "relative"
+                          },
+                          {
+                            "title": "Model",
+                            "value": "TurnModel"
+                          },
+                          {
+                            "title": "Requests",
+                            "value": "TurnRequestCount",
+                            "format": {
+                              "number": {}
+                            }
+                          },
+                          {
+                            "title": "Subagents",
+                            "value": "SubagentCount",
+                            "format": {
+                              "number": {}
+                            }
+                          },
+                          {
+                            "title": "Peak context",
+                            "value": "TurnPeakContextTokens",
+                            "format": {
+                              "number": {
+                                "compact": true
+                              }
+                            }
+                          },
+                          {
+                            "title": "Idle before",
+                            "value": "IdleBeforeSeconds",
+                            "format": {
+                              "duration": {
+                                "input": "seconds"
+                              }
+                            }
+                          },
+                          {
+                            "title": "Cost",
+                            "value": "TurnCost",
+                            "format": {
+                              "currency": "USD"
+                            }
+                          },
+                          {
+                            "title": "Why",
+                            "value": "TurnReasons"
+                          }
+                        ],
+                        "title": "Turns by cost",
+                        "description": "Why lists the turn cost drivers: at least 50 requests; subagents costing at least 25% of the turn; a cache rebuild after an hour idle when input and cache writes cost at least 40% of the turn; output costing at least 40% of the turn; or peak context of at least 200K tokens. Select a turn to see its requests."
+                      }
+                    },
+                    {
+                      "@block/table": {
+                        "id": "session_compactions",
+                        "from": {
+                          "@expr/query": {
+                            "from": {
+                              "@expr/use": "@frames/@claude_code/claude_code.templates.json#/expr/compaction_costs"
+                            },
+                            "select": [
+                              "CompactedAt",
+                              "ContextBeforeTokens",
+                              "ContextAfterTokens",
+                              "LaterRequestCount",
+                              "BreakEvenRequestCount",
+                              "NetSaving",
+                              {
+                                "as": {
+                                  "CompactionCost": "SummaryCost + RebuildCost",
+                                  "Recovered": "multiIf(LaterRequestCount = 0, 'no later requests', NetSaving IS NULL, 'unknown', NetSaving >= 0, 'yes', 'no')"
+                                }
+                              }
+                            ],
+                            "order_by": {
+                              "by": {
+                                "CompactedAt": "asc"
+                              }
+                            }
+                          }
+                        },
+                        "empty": "This session has no compactions.",
+                        "compact": true,
+                        "overflow": {
+                          "pagination": {
+                            "page_size": {
+                              "@expr/state": 5
+                            }
+                          }
+                        },
+                        "columns": [
+                          {
+                            "title": "Time",
+                            "value": "CompactedAt",
+                            "format": "relative"
+                          },
+                          {
+                            "title": "Context before",
+                            "value": "ContextBeforeTokens",
+                            "format": {
+                              "number": {
+                                "compact": true
+                              }
+                            }
+                          },
+                          {
+                            "title": "Context after",
+                            "value": "ContextAfterTokens",
+                            "format": {
+                              "number": {
+                                "compact": true
+                              }
+                            }
+                          },
+                          {
+                            "title": "Cost",
+                            "value": "CompactionCost",
+                            "format": {
+                              "currency": "USD"
+                            }
+                          },
+                          {
+                            "title": "Requests after",
+                            "value": "LaterRequestCount",
+                            "format": {
+                              "number": {}
+                            }
+                          },
+                          {
+                            "title": "Requests to recover",
+                            "value": "BreakEvenRequestCount",
+                            "format": {
+                              "number": {}
+                            }
+                          },
+                          {
+                            "title": "Net saving",
+                            "value": "NetSaving",
+                            "format": {
+                              "currency": "USD"
+                            }
+                          },
+                          {
+                            "title": "Recovered",
+                            "value": "Recovered"
+                          }
+                        ],
+                        "title": "Compactions",
+                        "description": "Compaction cost includes the summary request and rebuilt cache. “Requests to recover” counts later requests whose savings cover that cost."
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "cost_body": {
+        "reference": {
+          "@block/column": {
+            "items": [
+              {
+                "@block/use": {
+                  "ref": "@frames/@claude_code/sessions/session.templates.json#/block/usage_kpis",
+                  "id": "usage_kpis"
+                }
+              },
+              {
+                "@block/use": {
+                  "ref": "@frames/@claude_code/sessions/session.templates.json#/block/cost_detail",
+                  "id": "cost_detail"
+                }
+              },
+              {
+                "@block/grid": {
+                  "cols": 2,
+                  "default_rows": 3,
+                  "items": [
+                    {
+                      "@block/use": {
+                        "ref": "@frames/@claude_code/sessions/session.templates.json#/block/usage_attribution",
+                        "id": "usage_attribution"
+                      }
+                    },
+                    {
+                      "@block/use": {
+                        "ref": "@frames/@claude_code/sessions/session.templates.json#/block/usage_models",
+                        "id": "usage_models"
+                      }
+                    }
+                  ]
                 }
               }
             ]

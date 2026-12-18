@@ -14,6 +14,10 @@
       "events": {
         "title": "Events",
         "@block/use": "@frames/@opentelemetry/k8s/events.templates.json#/block/object_events"
+      },
+      "profile": {
+        "title": "Profile",
+        "@block/use": "@frames/@opentelemetry/tabs/profile.templates.json#/block/body"
       }
     }
   },
@@ -202,7 +206,7 @@
             },
             {
               "@block/tabs": {
-                "children": ["overview", "logs", "events"]
+                "children": ["overview", "logs", "events", "profile"]
               }
             }
           ]

@@ -295,8 +295,7 @@ export interface ViewSpec {
   /**
    * Names bound above the tables: the top-level scalars and every column of an
    * external table. A table aggregate with one of these names is never
-   * promoted (the binding above answers the name), and a row scalar with one
-   * stays inside its table CTE rather than being lifted beside the binding.
+   * promoted (the binding above answers the name).
    */
   hidden: ReadonlySet<string>;
   /**

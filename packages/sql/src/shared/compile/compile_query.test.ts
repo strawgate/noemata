@@ -104,7 +104,7 @@ describe('compileQuery', () => {
     visits.mockRestore();
   });
 
-  test('walks the view scalars and table bodies once', () => {
+  test('stops source analysis at a binding that could name a physical column', () => {
     // The counted nodes are built with their classes: `q.uncached` returns the node the cached
     // constructors built for an equal body, which another test file in the worker may have
     // built, and the query's `Start` item would then be the binding's body.
@@ -162,12 +162,10 @@ describe('compileQuery', () => {
     compileQuery(query, spec, structuralDialect);
     const walks = (node: unknown) =>
       visits.mock.calls.filter(([visited]) => visited === node).length;
-    // The spec carries the references of the scalar and binding bodies; their one walk is the
-    // source column pass.
     expect({ where: walks(where), scalar: walks(scalar), binding: walks(binding) }).toEqual({
       where: 1,
       scalar: 1,
-      binding: 1,
+      binding: 0,
     });
     visits.mockRestore();
   });

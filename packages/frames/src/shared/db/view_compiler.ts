@@ -1,5 +1,4 @@
 import { measureQueryWork } from '@noemata/telemetry';
-import type { CompileOptions } from '@noemata/sql/compile/compile_query.ts';
 import { renderCompiledQuery } from '@noemata/sql/compile/compiled_query.ts';
 import { compileQuery } from '@noemata/sql/compile/compile_query.ts';
 import type { ViewSpec } from '@noemata/sql/compile/view_spec.ts';
@@ -82,8 +81,8 @@ export type ViewCompilerDriver = Pick<DBDriver, 'queryDialect' | 'deployment' | 
   >;
 };
 
-/** How a view compiler compiles: the compile options it passes, and its clock. */
-export interface ViewCompilerOptions extends Pick<CompileOptions, 'fusion'> {
+/** Clock for resource planning. */
+export interface ViewCompilerOptions {
   /**
    * The time a route choice checks the coverage and retention of a rollup
    * at, in epoch milliseconds; `Date.now` when omitted.
@@ -146,8 +145,6 @@ export class ViewCompiler {
 
   private readonly driver: ViewCompilerDriver;
 
-  private readonly options: Pick<CompileOptions, 'fusion'>;
-
   private readonly discovered: DBResources;
 
   /** See {@link ViewCompilerOptions.now}. */
@@ -166,7 +163,6 @@ export class ViewCompiler {
     this.driver = driver;
     this.dialect = driver.queryDialect;
     this.discovered = resources;
-    this.options = options.fusion === undefined ? {} : { fusion: options.fusion };
     this.#now = options.now ?? Date.now;
   }
 
@@ -371,7 +367,7 @@ export class ViewCompiler {
    * instance statements share: `InstanceStatement.plan` reads them through
    * `PreparedStatement.occurrence` right after this call, without an await
    * in between, and nothing else may read them. The compiler's driver,
-   * discovered resources, fusion option and clock are its own, so its
+   * discovered resources and clock are its own, so its
    * identity compares them.
    */
   rereads(
@@ -501,7 +497,6 @@ export class ViewCompiler {
       };
     };
     return compileQuery(query, level(plan.root, true), dialect, {
-      ...this.options,
       // A rollup target has no facts of its own, and its discovery is not a read of the compile.
       tableFacts: (table) => (routing.targets.has(table) ? undefined : plan.discovered(table)),
       levels: (context) => level(context, false),

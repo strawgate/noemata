@@ -1,5 +1,5 @@
 {
-  "schema_version": 18,
+  "schema_version": 19,
   "oldest_served_schema_version": 17,
   "releases": [
     {
@@ -9,6 +9,10 @@
     {
       "schema_version": 18,
       "noemata_version": "0.3.0"
+    },
+    {
+      "schema_version": 19,
+      "noemata_version": "0.4.0"
     }
   ]
 }

@@ -16,42 +16,161 @@
         "reference": {
           "@block/context": {
             "extend": {
-              "thread_totals": {
+              "cost_totals": {
+                "@expr/query": {
+                  "from": {
+                    "query": {
+                      "from": {
+                        "query": {
+                          "from": {
+                            "@expr/use": {
+                              "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                              "params": {
+                                "transform": {
+                                  "expand": {
+                                    "value": 0,
+                                    "unit": "hours"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "select": [
+                            {
+                              "as": {
+                                "Cost": "sum(ResponseCostUsd)",
+                                "Requests": "count()",
+                                "Unpriced": "countIf(NOT IsPriced)"
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "as": "cost",
+                      "cross_join": {
+                        "from": {
+                          "query": {
+                            "from": "token_usage",
+                            "select": ["TokenSampleCount"]
+                          }
+                        },
+                        "as": "turns"
+                      },
+                      "select": [
+                        {
+                          "as": {
+                            "PeriodCost": "cost.Cost",
+                            "PeriodTurns": "turns.TokenSampleCount",
+                            "PeriodRequests": "cost.Requests",
+                            "PeriodUnpriced": "cost.Unpriced"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "as": "now",
+                  "cross_join": {
+                    "from": {
+                      "query": {
+                        "from": {
+                          "query": {
+                            "from": {
+                              "@expr/use": {
+                                "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                                "params": {
+                                  "transform": {
+                                    "@expr/get": {
+                                      "from": {
+                                        "@expr/use": "@frames/@codex/codex.templates.json#/expr/previous_period"
+                                      },
+                                      "path": "timerange.transform"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "select": [
+                              {
+                                "as": {
+                                  "Cost": "sum(ResponseCostUsd)",
+                                  "Requests": "count()",
+                                  "Unpriced": "countIf(NOT IsPriced)"
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        "as": "cost",
+                        "cross_join": {
+                          "from": {
+                            "query": {
+                              "from": "token_usage",
+                              "select": ["TokenSampleCount"],
+                              "timerange": {
+                                "transform": {
+                                  "@expr/get": {
+                                    "from": {
+                                      "@expr/use": "@frames/@codex/codex.templates.json#/expr/previous_period"
+                                    },
+                                    "path": "timerange.transform"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "as": "turns"
+                        },
+                        "select": [
+                          {
+                            "as": {
+                              "PeriodCost": "cost.Cost",
+                              "PeriodTurns": "turns.TokenSampleCount",
+                              "PeriodRequests": "cost.Requests",
+                              "PeriodUnpriced": "cost.Unpriced"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "as": "before"
+                  },
+                  "select": [
+                    {
+                      "as": {
+                        "Cost": "CAST((now.PeriodCost, nullif(before.PeriodCost, 0)), 'Tuple(foreground Nullable(Float64), background Nullable(Float64))')",
+                        "CostPerTurn": "CAST((now.PeriodCost / nullif(now.PeriodTurns, 0), nullif(before.PeriodCost, 0) / nullif(before.PeriodTurns, 0)), 'Tuple(foreground Nullable(Float64), background Nullable(Float64))')",
+                        "UnpricedLabel": "if(now.PeriodUnpriced = 0, '', concat(toString(round(100 * now.PeriodUnpriced / now.PeriodRequests, 1)), '% of responses have no price'))"
+                      }
+                    }
+                  ],
+                  "settings": {
+                    "clickhouse": {
+                      "query_plan_direct_read_from_text_index": 0
+                    }
+                  }
+                }
+              },
+              "miss_totals": {
+                "@expr/query": {
+                  "from": {
+                    "@expr/use": "@frames/@codex/codex.templates.json#/expr/cache_misses"
+                  },
+                  "select": [
+                    {
+                      "as": {
+                        "MissCost": "sum(RebuildCost)",
+                        "MissCount": "toUInt32(count())"
+                      }
+                    }
+                  ]
+                }
+              },
+              "user_totals": {
                 "@expr/paired_query": {
                   "from": "native_events",
-                  "select": ["ActiveThreadCount"],
-                  "resolution": "none",
-                  "background": {
-                    "@expr/use": "@frames/@codex/codex.templates.json#/expr/previous_period"
-                  }
-                }
-              },
-              "usage_totals": {
-                "@expr/paired_query": {
-                  "from": "token_usage",
-                  "select": ["Tokens", "TokensPerTurn", "TokenSampleCount"],
-                  "resolution": "none",
-                  "background": {
-                    "@expr/use": "@frames/@codex/codex.templates.json#/expr/previous_period"
-                  }
-                }
-              },
-              "tool_totals": {
-                "@expr/paired_query": {
-                  "from": "tool_metrics",
-                  "select": ["MetricToolCallCount", "MetricToolFailureRate"],
-                  "where": "MetricName = 'codex.tool.call'",
-                  "resolution": "none",
-                  "background": {
-                    "@expr/use": "@frames/@codex/codex.templates.json#/expr/previous_period"
-                  }
-                }
-              },
-              "latency_totals": {
-                "@expr/paired_query": {
-                  "from": "turn_performance",
-                  "select": ["TurnDurationP50"],
-                  "where": "MetricName = 'codex.turn.e2e_duration_ms'",
+                  "select": {
+                    "UserCount": "toUInt32(uniqIf(UserEmail, UserEmail != ''))"
+                  },
                   "resolution": "none",
                   "background": {
                     "@expr/use": "@frames/@codex/codex.templates.json#/expr/previous_period"
@@ -60,78 +179,63 @@
               }
             },
             "@block/grid": {
-              "cols": 3,
+              "cols": 4,
               "default_rows": 1,
               "items": [
                 {
                   "@block/stat": {
-                    "id": "codex_active_threads",
-                    "title": "Active threads",
-                    "from": "thread_totals",
-                    "value": "ActiveThreadCount",
-                    "description": "Threads with native Codex telemetry in the selected window, from every surface."
-                  }
-                },
-                {
-                  "@block/stat": {
-                    "id": "codex_turns",
-                    "title": "Turns",
-                    "from": "usage_totals",
-                    "value": "TokenSampleCount",
-                    "description": "Turns that reported token usage (`codex.turn.token_usage`) in the selected window, from every surface. Tokens per turn divides the token total by this count."
-                  }
-                },
-                {
-                  "@block/stat": {
-                    "id": "codex_tokens",
-                    "title": "Tokens",
-                    "from": "usage_totals",
-                    "value": "Tokens",
+                    "id": "codex_cost",
+                    "title": "Cost",
+                    "from": "cost_totals",
+                    "value": "Cost",
                     "format": {
-                      "number": {
-                        "compact": true
-                      }
-                    }
-                  }
-                },
-                {
-                  "@block/stat": {
-                    "id": "codex_tokens_per_turn",
-                    "title": "Tokens per turn",
-                    "from": "usage_totals",
-                    "value": "TokensPerTurn",
-                    "format": {
-                      "number": {
-                        "compact": true
-                      }
-                    }
-                  }
-                },
-                {
-                  "@block/stat": {
-                    "id": "codex_tool_calls",
-                    "title": "Tool calls",
-                    "from": "tool_totals",
-                    "value": "MetricToolCallCount",
-                    "format": {
-                      "number": {
-                        "compact": true
-                      }
-                    }
-                  }
-                },
-                {
-                  "@block/stat": {
-                    "id": "codex_turn_duration",
-                    "title": "Turn duration p50",
-                    "from": "latency_totals",
-                    "value": "TurnDurationP50",
-                    "format": {
-                      "duration": {
-                        "input": "milliseconds"
-                      }
+                      "currency": "USD"
                     },
-                    "polarity": "negative"
+                    "polarity": "neutral",
+                    "label": {
+                      "@expr/get": "cost_totals.UnpricedLabel"
+                    },
+                    "description": "Estimate from API list prices. ChatGPT sign-ins are not billed this amount. Counts responses that arrived as native events; turn costs read transcripts and can be higher after a gap in event export."
+                  }
+                },
+                {
+                  "@block/stat": {
+                    "id": "codex_cost_per_turn",
+                    "title": "Cost per turn",
+                    "from": "cost_totals",
+                    "value": "CostPerTurn",
+                    "format": {
+                      "currency": "USD"
+                    },
+                    "polarity": "negative",
+                    "description": "Estimated cost divided by the number of turns with reported token usage."
+                  }
+                },
+                {
+                  "@block/stat": {
+                    "id": "codex_cache_misses",
+                    "title": "Cache misses",
+                    "from": "miss_totals",
+                    "value": "MissCost",
+                    "format": {
+                      "currency": "USD"
+                    },
+                    "label": {
+                      "@expr/handlebars": "{{miss_totals.MissCount}} misses"
+                    },
+                    "description": "Extra cost of resending context after the prompt cache expires or changes. This measure requires transcripts; the Cost tab lists the causes."
+                  }
+                },
+                {
+                  "@block/stat": {
+                    "id": "codex_active_users",
+                    "title": "Active users",
+                    "from": "user_totals",
+                    "value": "UserCount",
+                    "format": {
+                      "number": {}
+                    },
+                    "polarity": "neutral"
                   }
                 }
               ]
@@ -151,7 +255,7 @@
                     "id": "codex_threads_over_time",
                     "from": {
                       "@expr/timeseries_query": {
-                        "from": "transcripts",
+                        "from": "threads",
                         "select": [
                           "ActiveThreadCount",
                           {
@@ -171,7 +275,7 @@
                       }
                     },
                     "title": "Active threads",
-                    "description": "Distinct threads with transcript records in each time bucket, grouped by the Codex surface that produced them."
+                    "description": "Distinct threads with a prompt, response, or transcript record in each time bucket, grouped by the Codex surface that produced them."
                   }
                 }
               },
@@ -296,10 +400,513 @@
                 "@block/use": "#/block/kpis"
               },
               {
+                "@block/use": "#/block/cost_change"
+              },
+              {
                 "@block/use": "#/block/charts"
               },
               {
                 "@block/use": "#/block/recent_threads"
+              }
+            ]
+          }
+        }
+      },
+      "cost_change": {
+        "reference": {
+          "@block/grid": {
+            "cols": 2,
+            "default_rows": 3,
+            "items": [
+              {
+                "@block/table": {
+                  "id": "cost_factors",
+                  "compact": true,
+                  "from": {
+                    "@expr/query": {
+                      "from": {
+                        "query": {
+                          "from": {
+                            "query": {
+                              "from": {
+                                "query": {
+                                  "from": {
+                                    "@expr/use": {
+                                      "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                                      "params": {
+                                        "transform": {
+                                          "expand": {
+                                            "value": 0,
+                                            "unit": "hours"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "select": [
+                                    {
+                                      "as": {
+                                        "Cost": "sum(ResponseCostUsd)",
+                                        "Requests": "count()",
+                                        "Unpriced": "countIf(NOT IsPriced)"
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "as": "cost",
+                              "cross_join": {
+                                "from": {
+                                  "query": {
+                                    "from": "token_usage",
+                                    "select": ["TokenSampleCount"]
+                                  }
+                                },
+                                "as": "turns"
+                              },
+                              "select": [
+                                {
+                                  "as": {
+                                    "PeriodCost": "cost.Cost",
+                                    "PeriodTurns": "turns.TokenSampleCount",
+                                    "PeriodRequests": "cost.Requests",
+                                    "PeriodUnpriced": "cost.Unpriced"
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          "as": "now",
+                          "cross_join": {
+                            "from": {
+                              "query": {
+                                "from": {
+                                  "query": {
+                                    "from": {
+                                      "@expr/use": {
+                                        "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                                        "params": {
+                                          "transform": {
+                                            "@expr/get": {
+                                              "from": {
+                                                "@expr/use": "@frames/@codex/codex.templates.json#/expr/previous_period"
+                                              },
+                                              "path": "timerange.transform"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "select": [
+                                      {
+                                        "as": {
+                                          "Cost": "sum(ResponseCostUsd)",
+                                          "Requests": "count()",
+                                          "Unpriced": "countIf(NOT IsPriced)"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                },
+                                "as": "cost",
+                                "cross_join": {
+                                  "from": {
+                                    "query": {
+                                      "from": "token_usage",
+                                      "select": ["TokenSampleCount"],
+                                      "timerange": {
+                                        "transform": {
+                                          "@expr/get": {
+                                            "from": {
+                                              "@expr/use": "@frames/@codex/codex.templates.json#/expr/previous_period"
+                                            },
+                                            "path": "timerange.transform"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "as": "turns"
+                                },
+                                "select": [
+                                  {
+                                    "as": {
+                                      "PeriodCost": "cost.Cost",
+                                      "PeriodTurns": "turns.TokenSampleCount",
+                                      "PeriodRequests": "cost.Requests",
+                                      "PeriodUnpriced": "cost.Unpriced"
+                                    }
+                                  }
+                                ]
+                              }
+                            },
+                            "as": "before"
+                          },
+                          "with": {
+                            "Weight": {
+                              "cse": "if(now.PeriodCost = before.PeriodCost, now.PeriodCost, (now.PeriodCost - before.PeriodCost) / log(now.PeriodCost / before.PeriodCost))"
+                            }
+                          },
+                          "where": "now.PeriodCost > 0 AND before.PeriodCost > 0 AND now.PeriodTurns > 0 AND before.PeriodTurns > 0 AND now.PeriodRequests > 0 AND before.PeriodRequests > 0",
+                          "select": [
+                            {
+                              "as": {
+                                "Factor": "arrayJoin([(1, 'Turns', before.PeriodTurns / 1, now.PeriodTurns / 1), (2, 'Responses per turn', before.PeriodRequests / before.PeriodTurns, now.PeriodRequests / now.PeriodTurns), (3, 'Cost per response', before.PeriodCost / before.PeriodRequests, now.PeriodCost / now.PeriodRequests), (4, 'Total', before.PeriodCost, now.PeriodCost)])",
+                                "CostEffect": "if(Factor.1 = 4, Factor.4 - Factor.3, Weight * log(Factor.4 / Factor.3))"
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "select": [
+                        {
+                          "as": {
+                            "FactorOrder": "Factor.1",
+                            "FactorName": "Factor.2",
+                            "Before": "multiIf(FactorOrder = 1, toString(round(Factor.3)), FactorOrder = 2, toString(round(Factor.3, 1)), concat('$', toString(round(Factor.3, if(FactorOrder = 3, 3, 2)))))",
+                            "Now": "multiIf(FactorOrder = 1, toString(round(Factor.4)), FactorOrder = 2, toString(round(Factor.4, 1)), concat('$', toString(round(Factor.4, if(FactorOrder = 3, 3, 2)))))",
+                            "RelativeChange": "Factor.4 / Factor.3 - 1"
+                          }
+                        },
+                        "CostEffect"
+                      ],
+                      "order_by": {
+                        "by": {
+                          "FactorOrder": "asc"
+                        }
+                      },
+                      "settings": {
+                        "clickhouse": {
+                          "query_plan_direct_read_from_text_index": 0
+                        }
+                      }
+                    }
+                  },
+                  "empty": "Choose a comparison period with usage.",
+                  "columns": [
+                    {
+                      "title": "Factor",
+                      "value": "FactorName"
+                    },
+                    {
+                      "title": "Before",
+                      "value": "Before"
+                    },
+                    {
+                      "title": "Now",
+                      "value": "Now"
+                    },
+                    {
+                      "title": "Change",
+                      "value": "RelativeChange",
+                      "format": "percent"
+                    },
+                    {
+                      "title": "Effect on cost",
+                      "value": "CostEffect",
+                      "format": {
+                        "currency": "USD"
+                      }
+                    }
+                  ],
+                  "title": "Why cost changed",
+                  "description": "Cost is turns × responses per turn × cost per response. The three factor effects sum to the total change. Costs use API list prices; unpriced responses count as $0."
+                }
+              },
+              {
+                "@block/context": {
+                  "extend": {
+                    "change_by": {
+                      "@expr/local_state": {
+                        "key": "cost_change_by",
+                        "schema": {
+                          "type": "string",
+                          "enum": ["Model", "User", "Repository"]
+                        },
+                        "defaults": "Model"
+                      }
+                    }
+                  },
+                  "@block/table": {
+                    "id": "cost_contributors",
+                    "compact": true,
+                    "from": {
+                      "@expr/case": {
+                        "lookup": {
+                          "from": {
+                            "@expr/get": "change_by"
+                          },
+                          "cases": {
+                            "Repository": {
+                              "@expr/query": {
+                                "from": {
+                                  "query": {
+                                    "union_all": [
+                                      {
+                                        "query": {
+                                          "from": {
+                                            "@expr/use": {
+                                              "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                                              "params": {
+                                                "transform": {
+                                                  "expand": {
+                                                    "value": 0,
+                                                    "unit": "hours"
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "as": "response",
+                                          "left_join": {
+                                            "from": {
+                                              "@expr/use": "@frames/@codex/codex.templates.json#/expr/thread_repositories"
+                                            },
+                                            "as": "thread",
+                                            "on": "response.SessionId = thread.SessionId"
+                                          },
+                                          "select": [
+                                            {
+                                              "as": {
+                                                "Contributor": "coalesce(nullif(thread.RepositoryName, ''), 'unknown')",
+                                                "BeforeCost": "toFloat64(0)",
+                                                "NowCost": "sum(response.ResponseCostUsd)"
+                                              }
+                                            }
+                                          ],
+                                          "group_by": "Contributor"
+                                        }
+                                      },
+                                      {
+                                        "query": {
+                                          "from": {
+                                            "@expr/use": {
+                                              "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                                              "params": {
+                                                "transform": {
+                                                  "@expr/get": {
+                                                    "from": {
+                                                      "@expr/use": "@frames/@codex/codex.templates.json#/expr/previous_period"
+                                                    },
+                                                    "path": "timerange.transform"
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "as": "response",
+                                          "left_join": {
+                                            "from": {
+                                              "@expr/use": "@frames/@codex/codex.templates.json#/expr/thread_repositories"
+                                            },
+                                            "as": "thread",
+                                            "on": "response.SessionId = thread.SessionId"
+                                          },
+                                          "select": [
+                                            {
+                                              "as": {
+                                                "Contributor": "coalesce(nullif(thread.RepositoryName, ''), 'unknown')",
+                                                "BeforeCost": "sum(response.ResponseCostUsd)",
+                                                "NowCost": "toFloat64(0)"
+                                              }
+                                            }
+                                          ],
+                                          "group_by": "Contributor"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                },
+                                "select": [
+                                  "Contributor",
+                                  {
+                                    "as": {
+                                      "CostBefore": "sum(BeforeCost)",
+                                      "CostNow": "sum(NowCost)",
+                                      "CostChange": "CostNow - CostBefore",
+                                      "ChangeSize": "abs(CostNow - CostBefore)"
+                                    }
+                                  }
+                                ],
+                                "group_by": "Contributor",
+                                "order_by": {
+                                  "by": {
+                                    "ChangeSize": "desc"
+                                  }
+                                },
+                                "limit": 50,
+                                "settings": {
+                                  "clickhouse": {
+                                    "query_plan_direct_read_from_text_index": 0
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "default": {
+                            "@expr/query": {
+                              "from": {
+                                "query": {
+                                  "union_all": [
+                                    {
+                                      "query": {
+                                        "from": {
+                                          "@expr/use": {
+                                            "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                                            "params": {
+                                              "transform": {
+                                                "expand": {
+                                                  "value": 0,
+                                                  "unit": "hours"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "select": [
+                                          {
+                                            "as": {
+                                              "Contributor": {
+                                                "@expr/case": {
+                                                  "lookup": {
+                                                    "from": {
+                                                      "@expr/get": "change_by"
+                                                    },
+                                                    "cases": {
+                                                      "User": "coalesce(nullif(UserEmail, ''), 'unknown')"
+                                                    },
+                                                    "default": "coalesce(nullif(Model, ''), 'unknown')"
+                                                  }
+                                                }
+                                              },
+                                              "BeforeCost": "toFloat64(0)",
+                                              "NowCost": "sum(ResponseCostUsd)"
+                                            }
+                                          }
+                                        ],
+                                        "group_by": "Contributor"
+                                      }
+                                    },
+                                    {
+                                      "query": {
+                                        "from": {
+                                          "@expr/use": {
+                                            "ref": "@frames/@codex/codex.templates.json#/expr/priced_responses",
+                                            "params": {
+                                              "transform": {
+                                                "@expr/get": {
+                                                  "from": {
+                                                    "@expr/use": "@frames/@codex/codex.templates.json#/expr/previous_period"
+                                                  },
+                                                  "path": "timerange.transform"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "select": [
+                                          {
+                                            "as": {
+                                              "Contributor": {
+                                                "@expr/case": {
+                                                  "lookup": {
+                                                    "from": {
+                                                      "@expr/get": "change_by"
+                                                    },
+                                                    "cases": {
+                                                      "User": "coalesce(nullif(UserEmail, ''), 'unknown')"
+                                                    },
+                                                    "default": "coalesce(nullif(Model, ''), 'unknown')"
+                                                  }
+                                                }
+                                              },
+                                              "BeforeCost": "sum(ResponseCostUsd)",
+                                              "NowCost": "toFloat64(0)"
+                                            }
+                                          }
+                                        ],
+                                        "group_by": "Contributor"
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "select": [
+                                "Contributor",
+                                {
+                                  "as": {
+                                    "CostBefore": "sum(BeforeCost)",
+                                    "CostNow": "sum(NowCost)",
+                                    "CostChange": "CostNow - CostBefore",
+                                    "ChangeSize": "abs(CostNow - CostBefore)"
+                                  }
+                                }
+                              ],
+                              "group_by": "Contributor",
+                              "order_by": {
+                                "by": {
+                                  "ChangeSize": "desc"
+                                }
+                              },
+                              "limit": 50,
+                              "settings": {
+                                "clickhouse": {
+                                  "query_plan_direct_read_from_text_index": 0
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "empty": "No cost in either period.",
+                    "overflow": {
+                      "pagination": {
+                        "page_size": {
+                          "@expr/state": 5
+                        }
+                      }
+                    },
+                    "columns": [
+                      {
+                        "title": "Name",
+                        "value": "Contributor"
+                      },
+                      {
+                        "title": "Before",
+                        "value": "CostBefore",
+                        "format": {
+                          "currency": "USD"
+                        }
+                      },
+                      {
+                        "title": "Now",
+                        "value": "CostNow",
+                        "format": {
+                          "currency": "USD"
+                        }
+                      },
+                      {
+                        "title": "Change",
+                        "value": "CostChange",
+                        "format": {
+                          "currency": "USD"
+                        }
+                      }
+                    ],
+                    "title": "What changed most",
+                    "description": "Current and comparison-period cost, ordered by the size of the change.",
+                    "aside": {
+                      "@block/switch": {
+                        "change_by": {
+                          "Model": "Model",
+                          "User": "User",
+                          "Repository": "Repository"
+                        }
+                      }
+                    }
+                  }
+                }
               }
             ]
           }

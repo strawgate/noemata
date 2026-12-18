@@ -91,6 +91,7 @@ const blockLoaders: Record<BlockKeys, (() => Promise<{ default: Reducer }>) | Co
   '@block/drawer': () => import('../nodes/blocks/drawer/drawer_reducer.ts'),
   '@block/table': () => import('../nodes/blocks/table/table_reducer.ts'),
   '@block/waterfall': () => import('../nodes/blocks/waterfall/waterfall_reducer.ts'),
+  '@block/flamegraph': () => import('../nodes/blocks/flamegraph/flamegraph_reducer.ts'),
   '@block/timeline': () => import('../nodes/blocks/timeline/timeline_reducer.ts'),
   '@block/graph': () => import('../nodes/blocks/graph/graph_reducer.ts'),
   '@block/treemap': () => import('../nodes/blocks/treemap/treemap_reducer.ts'),

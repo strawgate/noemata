@@ -270,7 +270,7 @@
             },
             "from": {
               "@expr/query": {
-                "from": "events",
+                "from": "sessions",
                 "select": [
                   "SessionId",
                   "LastActive",
@@ -293,7 +293,7 @@
               "details": {
                 "from": {
                   "@expr/query": {
-                    "from": "transcripts",
+                    "from": "sessions",
                     "select": [
                       "SessionId",
                       {
@@ -364,7 +364,7 @@
               }
             ],
             "title": "Active sessions",
-            "description": "Led by the event stream, which carries a user on every row. Titles join back from transcripts, which cover 96% of these sessions. Click a row for a peek.",
+            "description": "Sessions with a prompt, API request, or transcript record. Titles come from transcripts; a session without one shows its ID. Click a row for a peek.",
             "link": { "route": "@claude_code/sessions" },
             "compact": true
           }

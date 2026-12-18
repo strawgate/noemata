@@ -24,6 +24,7 @@ it('points the project at the published ClickHouse ports and writes nothing outs
   expect(config.collect).toEqual({
     collector: { binary: {} },
     schema: { noemata: { default_retention: '7d' } },
+    signals: { profiles: true },
   });
   expect(config.integrations?.external_edits).toBe(false);
   expect(Object.keys(config.integrations?.installed ?? {}).sort()).toEqual([

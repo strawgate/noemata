@@ -21,12 +21,13 @@ function packResourceEntries() {
     );
 }
 
-it('ships every column, projection, and rollup disabled, apart from the logs columns the exporter also creates', () => {
+it('ships every column, projection, and rollup disabled, apart from the logs and profiles columns the exporter also creates', () => {
   const enabled = packResourceEntries()
     .filter(([, entry]) => entry.enabled && !('inline_view' in entry) && !('table' in entry))
     .map(([name]) => name);
 
   const logs = '@frames/@opentelemetry/views/logs/acceleration.resources.json';
+  const profiles = '@frames/@opentelemetry/views/profiles/acceleration.resources.json';
   expect(enabled).toEqual([
     `${logs}#logs_deployment_environment_name`,
     `${logs}#logs_k8s_cluster_name`,
@@ -36,6 +37,16 @@ it('ships every column, projection, and rollup disabled, apart from the logs col
     `${logs}#logs_k8s_node_name`,
     `${logs}#logs_k8s_pod_name`,
     `${logs}#logs_k8s_pod_uid`,
+    `${profiles}#profiles_deployment_environment_name`,
+    `${profiles}#profiles_k8s_cluster_name`,
+    `${profiles}#profiles_k8s_container_name`,
+    `${profiles}#profiles_k8s_deployment_name`,
+    `${profiles}#profiles_k8s_namespace_name`,
+    `${profiles}#profiles_k8s_node_name`,
+    `${profiles}#profiles_k8s_pod_name`,
+    `${profiles}#profiles_k8s_pod_uid`,
+    `${profiles}#profiles_service_instance_id`,
+    `${profiles}#profiles_service_namespace`,
   ]);
 });
 
@@ -61,6 +72,7 @@ it('enables every collector table entry by collect.schema, with a literal manage
     '@frames/@opentelemetry/views/metrics_histogram/tables.resources.json#otel_metrics_histogram':
       owned,
     '@frames/@opentelemetry/views/metrics_sum/tables.resources.json#otel_metrics_sum': owned,
+    '@frames/@opentelemetry/views/profiles/tables.resources.json#otel_profiles': owned,
     '@frames/@opentelemetry/views/traces/tables.resources.json#otel_traces': owned,
     '@frames/@otel_collector/views/collector/tables.resources.json#otel_metrics_gauge': read,
     '@frames/@otel_collector/views/collector/tables.resources.json#otel_metrics_sum': read,
@@ -75,7 +87,8 @@ it.for(['noemata', 'collector'] as const)(
       [DEPLOYMENT_SETTINGS_PATH]: textContents(
         deploymentSettingsFile({
           db: { clickhouse: { cluster: 'default' } },
-          collect: { schema: { owner } },
+          // Without the signal, `profiles` reads an inline view, which hosts no stored column.
+          collect: { schema: { owner }, signals: { profiles: true } },
           integrations: {},
         }).contents,
       ),
@@ -128,14 +141,14 @@ it.for(['noemata', 'collector'] as const)(
       ),
     }).toEqual({
       // The same columns and rollups are declared whether or not the tables are.
-      tables: owner === 'noemata' ? 12 : 0,
+      tables: owner === 'noemata' ? 13 : 0,
       errors: [],
       validationErrors: [],
       warnings: [],
       declared: {
-        '@frames/@claude_code/views/logs': { columns: 33, rollupVariants: 84 },
+        '@frames/@claude_code/views/logs': { columns: 33, rollupVariants: 68 },
         '@frames/@claude_code/views/metrics': { columns: 13, rollupVariants: 12 },
-        '@frames/@claude_code/views/spans': { columns: 10, rollupVariants: 24 },
+        '@frames/@claude_code/views/spans': { columns: 10, rollupVariants: 20 },
         '@frames/@codex/views/logs': { columns: 23, rollupVariants: 68 },
         '@frames/@codex/views/metrics_histogram': { columns: 10, rollupVariants: 40 },
         '@frames/@codex/views/metrics_sum': { columns: 13, rollupVariants: 28 },
@@ -151,6 +164,7 @@ it.for(['noemata', 'collector'] as const)(
         '@frames/@opentelemetry/views/metrics_gauge': { columns: 24, rollupVariants: 64 },
         '@frames/@opentelemetry/views/metrics_histogram': { columns: 3, rollupVariants: 4 },
         '@frames/@opentelemetry/views/metrics_sum': { columns: 22, rollupVariants: 28 },
+        '@frames/@opentelemetry/views/profiles': { columns: 12, rollupVariants: 0 },
         '@frames/@opentelemetry/views/traces': { columns: 43, rollupVariants: 84 },
         '@frames/@otel_collector/views/collector': { columns: 0, rollupVariants: 4 },
         '@frames/@otel_collector/views/logs': { columns: 2, rollupVariants: 0 },

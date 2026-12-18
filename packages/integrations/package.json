@@ -1,6 +1,6 @@
 {
   "name": "@noemata/integrations",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "The integrations that ship with Noemata: content packs, coding agents, hosts, ClickHouse, and the OTel Collector",
   "keywords": [
     "noemata",
@@ -24,6 +24,7 @@
     "./otel_collector": "./otel_collector/src/index.ts",
     "./claude_code": "./claude_code/src/index.ts",
     "./claude_code/settings.ts": "./claude_code/src/settings.ts",
+    "./codex/settings.ts": "./codex/src/settings.ts",
     "./codex": "./codex/src/index.ts",
     "./clickhouse": "./clickhouse/src/index.ts",
     "./hostmetrics": "./hostmetrics/src/index.ts",
@@ -131,7 +132,8 @@
           "opentelemetry"
         ],
         "entry": "./codex",
-        "frames": "./codex/frames"
+        "frames": "./codex/frames",
+        "settings": "./codex/settings.schema.json"
       },
       "clickhouse": {
         "name": "ClickHouse",

@@ -171,10 +171,11 @@ export default defineIntegration({
       OTEL_EXPORTER_OTLP_PROTOCOL: ctx.otlp.protocol,
       OTEL_EXPORTER_OTLP_ENDPOINT: ctx.otlp.endpoint,
       OTEL_METRIC_EXPORT_INTERVAL: '10000',
-      // Surface CLI version + launch surface as metric dimensions (both off by
-      // default upstream) so dashboards can segment by them.
+      // Add the CLI version, launch surface, and Git repository to metrics (all
+      // off by default upstream) so dashboards can segment by them.
       OTEL_METRICS_INCLUDE_VERSION: '1',
       OTEL_METRICS_INCLUDE_ENTRYPOINT: '1',
+      OTEL_METRICS_INCLUDE_REPOSITORY: '1',
       // Propagate the model-request traceparent through a custom
       // ANTHROPIC_BASE_URL proxy. No-op when Claude Code talks to the API
       // directly, so it's safe to always set.

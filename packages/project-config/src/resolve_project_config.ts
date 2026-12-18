@@ -169,6 +169,7 @@ export async function resolveProjectConfig(
   );
   const resolvedCollect: ResolvedProjectConfig['configuration']['collect'] = {
     schema: resolveCollectSchema(collect),
+    ...(collect.signals === undefined ? {} : { signals: collect.signals }),
   };
   let collectorEndpoint: string | null = null;
   if (collect.collector) {

@@ -27,7 +27,7 @@ export function releasePullRequestBody(options: {
         ({ name, oldVersion, newVersion }) => `| \`${name}\` | ${oldVersion} | ${newVersion} |`,
       ),
     ].join('\n'),
-    `After the merge, \`${publishCommand(base)}\` publishes the packages, pushes the release commit and tags, and deploys the website.`,
+    `After the merge, \`${publishCommand(base)}\` publishes the packages and pushes the release commit and tags. A release of the latest minor release also deploys the website.`,
     ...releases.flatMap(({ name, newVersion }) => {
       const section = changelogSection(changelogOf(name), newVersion);
       return section === undefined ? [] : [`## ${name} ${newVersion}\n\n${section}`];

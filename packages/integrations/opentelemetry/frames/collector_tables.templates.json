@@ -111,6 +111,71 @@
             }
           }
         }
+      },
+      "collects_profiles": {
+        "reference": {
+          "@expr/case": {
+            "lookup": {
+              "from": {
+                "@expr/get": {
+                  "from": {
+                    "@expr/from_settings": {
+                      "filter": {
+                        "keys": ["collect.signals.profiles"]
+                      }
+                    }
+                  },
+                  "path": "value"
+                }
+              },
+              "cases": {
+                "true": true
+              },
+              "default": false
+            }
+          }
+        }
+      },
+      "profiles_table_exists": {
+        "reference": {
+          "@expr/case": {
+            "lookup": {
+              "from": {
+                "@expr/get": {
+                  "from": {
+                    "@expr/from_settings": {
+                      "filter": {
+                        "keys": ["collect.schema.owner"]
+                      }
+                    }
+                  },
+                  "path": "value"
+                }
+              },
+              "cases": {
+                "collector": {
+                  "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/collects_profiles"
+                }
+              },
+              "default": true
+            }
+          }
+        }
+      },
+      "profiles_table_missing": {
+        "reference": {
+          "@expr/case": {
+            "lookup": {
+              "from": {
+                "@expr/use": "@frames/@opentelemetry/collector_tables.templates.json#/expr/profiles_table_exists"
+              },
+              "cases": {
+                "true": false
+              },
+              "default": true
+            }
+          }
+        }
       }
     }
   }

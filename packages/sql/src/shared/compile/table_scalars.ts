@@ -87,7 +87,7 @@ interface ScalarReads {
   wholePartitions: FactsAndNames | undefined;
 }
 
-/** Walks the body and whole-partitions body of `scalar` once each. */
+/** Collects the expression facts and column paths used for classification. */
 function readScalar(scalar: TableScalar, parser: QueryParser): ScalarReads {
   return {
     body: factsAndNames(scalar.body, parser.context),
@@ -111,37 +111,60 @@ function readScalars(
   return reads;
 }
 
-/** A prepared scalar's classification reads and its place in the dependency graph. */
-interface PreparedScalar extends ScalarReads {
-  /** The names other than the scalar's own that its expressions reference. */
-  dependencies: ReadonlySet<string>;
-  /** Whether an expression of the scalar holds text the dialect cannot read. */
-  contextual: boolean;
-}
+/** Facts that depend only on a scalar's expressions and their dialect. */
+export class PreparedScalar implements ScalarReads, InternedHolder {
+  readonly input: TableScalar;
+  readonly body: FactsAndNames;
+  readonly paths: ColumnPaths;
+  readonly wholePartitions: FactsAndNames | undefined;
+  /** Includes self-references until the table assigns a name to this scalar. */
+  readonly dependencies: ReadonlySet<string>;
+  /** Whether an expression holds text the dialect cannot read. */
+  readonly contextual: boolean;
 
-/** Walks each expression of the scalar `name` once. */
-function prepareScalar(name: string, scalar: TableScalar, parser: QueryParser): PreparedScalar {
-  const reads = readScalar(scalar, parser);
-  const named = [
-    reads.body.names,
-    ...(scalar.determines ?? []).map((expression) => levelNames(expression, parser.context)),
-  ];
-  if (scalar.wholePartitions !== undefined) {
-    named.push(reads.wholePartitions!.names, new Set([scalar.wholePartitions.partition]));
-  }
-  const dependencies = new Set<string>();
-  let contextual = false;
-  for (const names of named) {
-    if (names === undefined) {
-      contextual = true;
-      continue;
+  constructor(scalar: TableScalar, parser: QueryParser) {
+    this.input = scalar;
+    const reads = readScalar(scalar, parser);
+    this.body = reads.body;
+    this.paths = reads.paths;
+    this.wholePartitions = reads.wholePartitions;
+    const named = [
+      reads.body.names,
+      ...(scalar.determines ?? []).map((expression) => levelNames(expression, parser.context)),
+    ];
+    if (scalar.wholePartitions !== undefined) {
+      named.push(reads.wholePartitions!.names, new Set([scalar.wholePartitions.partition]));
     }
-    for (const reference of names) {
-      dependencies.add(reference);
+    const dependencies = new Set<string>();
+    let contextual = false;
+    for (const names of named) {
+      if (names === undefined) {
+        contextual = true;
+        continue;
+      }
+      for (const reference of names) {
+        dependencies.add(reference);
+      }
+    }
+    this.dependencies = dependencies;
+    this.contextual = contextual;
+  }
+
+  markInterned(mark: InternedMark): void {
+    mark.node(this.input.body);
+    if (this.input.wholePartitions !== undefined) {
+      mark.node(this.input.wholePartitions.body);
+    }
+    if (this.input.determines !== undefined) {
+      for (const expression of this.input.determines) {
+        mark.node(expression);
+      }
+    }
+    markExpressionFacts(this.body.facts, mark);
+    if (this.wholePartitions !== undefined) {
+      markExpressionFacts(this.wholePartitions.facts, mark);
     }
   }
-  dependencies.delete(name);
-  return { ...reads, dependencies, contextual };
 }
 
 /**
@@ -153,7 +176,7 @@ function prepareScalar(name: string, scalar: TableScalar, parser: QueryParser): 
 export class PreparedTableScalars implements InternedHolder {
   readonly #build: QueryBuilder;
   readonly #table: string;
-  readonly #scalars: ReadonlyMap<string, TableScalar>;
+  readonly #scalars = new Map<string, TableScalar>();
   readonly #dialect: QueryDialect;
   readonly #extends: PreparedTableScalars | undefined;
   #base: Classification | undefined;
@@ -161,36 +184,32 @@ export class PreparedTableScalars implements InternedHolder {
   #marked = 0;
   readonly #dependents = new Map<string, Set<string>>();
   readonly #contextual = new Set<string>();
-  /** Each scalar of `#scalars` by name, walked on construction. */
-  readonly #prepared = new Map<string, PreparedScalar>();
+  readonly #prepared: ReadonlyMap<string, PreparedScalar>;
   /** The prepared reads of a scalar of `#scalars`. */
   readonly #preparedReads = (name: string): ScalarReads => this.#prepared.get(name)!;
 
-  /** `build` builds the select items and `WITH` entries of the classified scalars. */
+  /** Classifies `definitions` prepared for `dialect` under the names assigned by this table. */
   constructor(
     build: QueryBuilder,
     table: string,
-    scalars: ReadonlyMap<string, TableScalar>,
+    definitions: ReadonlyMap<string, PreparedScalar>,
     dialect: QueryDialect,
     extended?: PreparedTableScalars,
   ) {
     this.#build = build;
     this.#table = table;
-    this.#scalars = scalars;
+    this.#prepared = definitions;
     this.#dialect = dialect;
-    this.#extends = extended;
-    const inherits = extended !== undefined && extended.#dialect === dialect;
-    for (const [name, scalar] of scalars) {
-      // A scalar the extended preparation holds as is reads the same.
-      const prepared =
-        inherits && extended.#scalars.get(name) === scalar
-          ? extended.#prepared.get(name)!
-          : prepareScalar(name, scalar, dialect);
-      this.#prepared.set(name, prepared);
+    this.#extends = extended !== undefined && extended.#dialect === dialect ? extended : undefined;
+    for (const [name, prepared] of definitions) {
+      this.#scalars.set(name, prepared.input);
       if (prepared.contextual) {
         this.#contextual.add(name);
       }
       for (const reference of prepared.dependencies) {
+        if (reference === name) {
+          continue;
+        }
         let dependents = this.#dependents.get(reference);
         if (dependents === undefined) {
           dependents = new Set();
@@ -205,34 +224,14 @@ export class PreparedTableScalars implements InternedHolder {
     return this.#classification().result;
   }
 
-  /**
-   * Passes the expressions of the scalars, the facts of their prepared
-   * reads, the classification when it is built, and the preparation this
-   * one extends to `mark`. The names, paths and dependencies of the prepared
-   * reads hold no node. Returns at once for a preparation that the mark
-   * visited: several relations extend one.
-   */
+  /** Several relations can extend the same preparation. Visit each once per mark. */
   markInterned(mark: InternedMark): void {
     if (this.#marked === mark.epoch) {
       return;
     }
     this.#marked = mark.epoch;
-    for (const scalar of this.#scalars.values()) {
-      mark.node(scalar.body);
-      if (scalar.wholePartitions !== undefined) {
-        mark.node(scalar.wholePartitions.body);
-      }
-      if (scalar.determines !== undefined) {
-        for (const expression of scalar.determines) {
-          mark.node(expression);
-        }
-      }
-    }
     for (const prepared of this.#prepared.values()) {
-      markExpressionFacts(prepared.body.facts, mark);
-      if (prepared.wholePartitions !== undefined) {
-        markExpressionFacts(prepared.wholePartitions.facts, mark);
-      }
+      mark.holder(prepared);
     }
     const base = this.#base;
     if (base !== undefined) {

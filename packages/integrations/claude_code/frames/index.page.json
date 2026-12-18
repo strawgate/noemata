@@ -10,11 +10,11 @@
           "id": "overview_body"
         }
       },
-      "usage": {
-        "title": "Usage",
+      "cost": {
+        "title": "Cost",
         "@block/use": {
-          "ref": "@frames/@claude_code/tabs/usage.templates.json#/block/body",
-          "id": "usage_body"
+          "ref": "@frames/@claude_code/tabs/cost.templates.json#/block/body",
+          "id": "cost_body"
         }
       },
       "work": {
@@ -41,7 +41,7 @@
         },
         {
           "@block/tabs": {
-            "children": ["overview", "usage", "work", "reliability"]
+            "children": ["overview", "cost", "work", "reliability"]
           }
         }
       ]
