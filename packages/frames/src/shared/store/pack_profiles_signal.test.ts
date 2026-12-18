@@ -46,20 +46,22 @@ async function profilesResources(owner: CollectSchemaOwner, profiles: boolean) {
   }
 }
 
-it('declares resources on otel_profiles unless the collector owns the tables and collects no profiles', async () => {
-  const [noemata, noemataProfiles, collector, collectorProfiles] = await Promise.all([
-    profilesResources('noemata', false),
-    profilesResources('noemata', true),
-    profilesResources('collector', false),
-    profilesResources('collector', true),
-  ]);
-  expect({ noemata, noemataProfiles, collector, collectorProfiles }).toEqual({
-    noemata: { errors: [], invalid: [], declares_table: true, stored_columns: 10 },
-    noemataProfiles: { errors: [], invalid: [], declares_table: true, stored_columns: 10 },
-    collector: { errors: [], invalid: [], declares_table: false, stored_columns: 0 },
-    collectorProfiles: { errors: [], invalid: [], declares_table: false, stored_columns: 10 },
-  });
-});
+it.each([
+  { owner: 'noemata', profiles: false, declares_table: true, stored_columns: 10 },
+  { owner: 'noemata', profiles: true, declares_table: true, stored_columns: 10 },
+  { owner: 'collector', profiles: false, declares_table: false, stored_columns: 0 },
+  { owner: 'collector', profiles: true, declares_table: false, stored_columns: 10 },
+] as const)(
+  'declares profile resources for owner $owner with profile collection $profiles',
+  async ({ owner, profiles, declares_table, stored_columns }) => {
+    expect(await profilesResources(owner, profiles)).toEqual({
+      errors: [],
+      invalid: [],
+      declares_table,
+      stored_columns,
+    });
+  },
+);
 
 it('gives the empty inline view the columns of the otel_profiles entry', () => {
   const { resources } = JSON.parse(packFiles()[TABLES_FILE]!) as ResourcesFileDefinition;
