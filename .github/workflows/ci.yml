@@ -24,8 +24,16 @@ jobs:
         include:
           - name: Static checks
             task: checks
-          - name: Unit tests
-            task: unit
+          - { name: 'Unit tests 1/8', task: unit, shard: '1/8' }
+          - { name: 'Unit tests 2/8', task: unit, shard: '2/8' }
+          - { name: 'Unit tests 3/8', task: unit, shard: '3/8' }
+          - { name: 'Unit tests 4/8', task: unit, shard: '4/8' }
+          - { name: 'Unit tests 5/8', task: unit, shard: '5/8' }
+          - { name: 'Unit tests 6/8', task: unit, shard: '6/8' }
+          - { name: 'Unit tests 7/8', task: unit, shard: '7/8' }
+          - { name: 'Unit tests 8/8', task: unit, shard: '8/8' }
+          - name: Unit tests (serial projects)
+            task: unit-serial
           - name: Integration tests
             task: integration
           - name: Distribution build
@@ -51,11 +59,17 @@ jobs:
           else
             pnpm all:check --all-files
           fi
-      - name: Run unit tests
+      - name: Run unit test shard
         if: matrix.task == 'unit'
         env:
           NO_COLOR: '1'
-        run: pnpm test:run --isolate --retry=1
+          SHARD: ${{ matrix.shard }}
+        run: pnpm test:run --config=vitest.parallel.config.ts --isolate --retry=1 --shard="$SHARD"
+      - name: Run timing-sensitive unit tests
+        if: matrix.task == 'unit-serial'
+        env:
+          NO_COLOR: '1'
+        run: pnpm test:run --config=vitest.isolated.config.ts --no-file-parallelism --isolate --retry=1
       - name: Run integration tests
         if: matrix.task == 'integration'
         run: pnpm test:integration
