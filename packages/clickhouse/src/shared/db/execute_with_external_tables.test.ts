@@ -12,6 +12,21 @@ const CONNECTION = {
 };
 
 describe('executeWithExternalTables — HTTP transport', () => {
+  it('rejects a pre-aborted request before calling fetch', async () => {
+    const reason = new Error('request cancelled');
+    const transport = vi.fn<typeof fetch>();
+    await expect(
+      executeWithExternalTables(
+        { query: 'SELECT * FROM ext', signal: AbortSignal.abort(reason) },
+        [],
+        { ...CONNECTION, fetch: transport },
+        { executed: 'SELECT * FROM ext' },
+        { work: { kind: 'panel' } },
+      ),
+    ).rejects.toBe(reason);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
   it('preserves the database error code as the HTTP error cause', async ({ onTestFinished }) => {
     const lifetime = new AbortController();
     onTestFinished(() => lifetime.abort());

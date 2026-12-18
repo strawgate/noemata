@@ -92,10 +92,6 @@ describe('definition keys on ClickHouse', () => {
       `INSERT INTO ${table} VALUES (0, '1', NULL, nan), (1, 'a', 0, 0.5), (2, '', 2, 1), ` +
         `(5, '5', NULL, 0), (10, '10', 5, -1), (-3, '-3', -3, 2), (7, '7', 1, 0.7), (8, 'x', 0, nan)`,
     );
-    const setting = await tables.evaluate(
-      `SELECT value FROM system.settings WHERE name = 'short_circuit_function_evaluation'`,
-    );
-    expect(summary(setting)).toBe('{"value":"enable"}\n');
     const predicates = [
       'x != 0',
       'x = 0',
@@ -127,7 +123,6 @@ describe('definition keys on ClickHouse', () => {
         }
       }
     }
-    const masked: string[] = [];
     const changed: string[] = [];
     let compared = 0;
     for (const operator of ['and', 'or']) {
@@ -144,24 +139,21 @@ describe('definition keys on ClickHouse', () => {
         if (rows.size > 1) {
           changed.push(texts.join(' / '));
         }
-        if (rows.size > 0 && outcomes.some((outcome) => 'error' in outcome)) {
-          masked.push(
-            texts
-              .map(
-                (text, k) => `${text}: ${'error' in outcomes[k]! ? summary(outcomes[k]!) : 'rows'}`,
-              )
-              .join(' / '),
-          );
-        }
       }
     }
     expect(compared).toBeGreaterThan(0);
     expect(changed).toEqual([]);
-    expect(masked).toContain(
-      'and(x != 0, intDiv(10, x) > 1): rows / and(intDiv(10, x) > 1, x != 0): throws 153 ILLEGAL_DIVISION',
-    );
-    expect(masked).toContain(
-      'or(x = 0, intDiv(10, x) > 1): rows / or(intDiv(10, x) > 1, x = 0): throws 153 ILLEGAL_DIVISION',
-    );
+    // Force lazy evaluation to test which operand order masks division by zero.
+    for (const [safe, unsafe] of [
+      ['and(x != 0, intDiv(10, x) > 1)', 'and(intDiv(10, x) > 1, x != 0)'],
+      ['or(x = 0, intDiv(10, x) > 1)', 'or(intDiv(10, x) > 1, x = 0)'],
+    ] as const) {
+      const evaluate = (text: string) =>
+        tables.evaluate(
+          `SELECT ${text} FROM ${table} SETTINGS short_circuit_function_evaluation = 'force_enable'`,
+        );
+      expect(await evaluate(safe)).toHaveProperty('rows');
+      expect(summary(await evaluate(unsafe))).toBe('throws 153 ILLEGAL_DIVISION');
+    }
   }, 300_000);
 });

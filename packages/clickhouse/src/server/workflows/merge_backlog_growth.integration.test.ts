@@ -85,9 +85,12 @@ it('runs merge_backlog_growth in the @clickhouse frame over the per-host part st
     query: `CREATE TABLE ${table} (p UInt8, v UInt8) ENGINE = MergeTree PARTITION BY p ORDER BY v SETTINGS parts_to_delay_insert = 10`,
   });
   await client.command({ query: `SYSTEM STOP MERGES ${table}` });
-  await Promise.all(
-    [1, 2, 3, 4].map((v) => client.command({ query: `INSERT INTO ${table} VALUES (1, ${v})` })),
-  );
+  for (const value of [1, 2, 3, 4]) {
+    await client.command({
+      query: `INSERT INTO ${table} VALUES (1, ${value})`,
+      clickhouse_settings: { async_insert: 0 },
+    });
+  }
   // Five new parts and one merge of three parts in the window: a net growth of
   // three parts in six hours, so the six free parts last 12 hours.
   await client.command({

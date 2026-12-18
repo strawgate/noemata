@@ -7,6 +7,7 @@ import { planInMemoryQuery } from '@noemata/sql/testing/plan_in_memory_query.ts'
 import { executeInMemoryPlan } from '@noemata/frames/shared/db/execute_in_memory_plan.ts';
 import { inMemorySchemas } from '@noemata/frames/shared/db/in_memory_schema.ts';
 import { Table } from '@noemata/table/table.ts';
+import { isClickHouseServerError } from '../clickhouse_errors.ts';
 import { createTestConnection } from '../testing/test_client.ts';
 import { dataTableToClickHouseExternal } from './clickhouse_external_table.ts';
 import { executeWithExternalTables } from './execute_with_external_tables.ts';
@@ -24,7 +25,7 @@ describe('row counts and constant grouping keys match ClickHouse', () => {
     controller.abort();
   });
 
-  /** The rows that the database returns for the statement as the driver sends it, or the name of its error. */
+  /** The rows that the database returns for the statement as the driver sends it, or its ClickHouse error code. */
   async function remote(sql: string, parameters: Record<string, unknown>): Promise<unknown> {
     const { executable } = bindStatement({ sql, parameters });
     try {
@@ -41,7 +42,14 @@ describe('row counts and constant grouping keys match ClickHouse', () => {
       );
       return table.toRecords();
     } catch (error) {
-      return error instanceof Error ? error.constructor.name : String(error);
+      const cause = error instanceof Error ? error.cause : undefined;
+      if (isClickHouseServerError(error)) {
+        return error.code;
+      }
+      if (isClickHouseServerError(cause)) {
+        return cause.code;
+      }
+      throw error;
     }
   }
 
@@ -102,7 +110,7 @@ describe('row counts and constant grouping keys match ClickHouse', () => {
         '2.0': [2, 2],
         '2.': [2, 2],
         '0.5': [2, 'row_count_literal'],
-        '1.5': ['ClickHouseServerError', 'row_count_literal'],
+        '1.5': ['440', 'row_count_literal'],
         '2e0': [2, 'row_count_literal'],
       },
       parameter: {
@@ -111,7 +119,7 @@ describe('row counts and constant grouping keys match ClickHouse', () => {
         '2.0': [2, 2],
         '2.': [2, 2],
         '0.5': [2, 'row_count_parameter'],
-        '1.5': ['ClickHouseServerError', 'row_count_parameter'],
+        '1.5': ['440', 'row_count_parameter'],
         '2e0': [2, 'row_count_parameter'],
       },
       offset: {
@@ -120,7 +128,7 @@ describe('row counts and constant grouping keys match ClickHouse', () => {
         '2.0': [2, 2],
         '2.': [2, 2],
         '0.5': [2, 'row_count_literal'],
-        '1.5': ['ClickHouseServerError', 'row_count_literal'],
+        '1.5': ['440', 'row_count_literal'],
         '2e0': [2, 'row_count_literal'],
       },
       unequal: [],
