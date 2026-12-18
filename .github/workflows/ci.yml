@@ -34,8 +34,8 @@ jobs:
           - { name: 'Unit tests 8/8', task: unit, shard: '8/8' }
           - name: Unit tests (serial projects)
             task: unit-serial
-          - name: Integration tests
-            task: integration
+          - { name: 'Integration tests 1/2', task: integration, shard: '1/2' }
+          - { name: 'Integration tests 2/2', task: integration, shard: '2/2' }
           - name: Distribution build
             task: build
     steps:
@@ -70,9 +70,11 @@ jobs:
         env:
           NO_COLOR: '1'
         run: pnpm test:run --config=vitest.isolated.config.ts --no-file-parallelism --isolate --retry=1
-      - name: Run integration tests
+      - name: Run integration test shard
         if: matrix.task == 'integration'
-        run: pnpm test:integration
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm test:integration --shard="$SHARD"
       - name: Verify the distribution build
         if: matrix.task == 'build'
         run: pnpm build:snapshot --check

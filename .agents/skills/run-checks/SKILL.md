@@ -16,9 +16,10 @@ paths, and project references.
 
 [GitHub Actions](../../../.github/workflows/ci.yml) runs static checks, unit
 tests, integration tests, and the distribution build on pull requests and
-pushes to `main`. The parallel unit projects use Vitest shards. The
-timing-sensitive projects run serially on their own runner. A failing unit test
-gets one retry. The local pre-push hook also runs affected upgrade rehearsals.
+pushes to `main`. The parallel unit projects and integration tests use
+Vitest shards. The timing-sensitive unit projects run serially on their own
+runner. A failing unit test gets one retry. The local pre-push hook also runs
+affected upgrade rehearsals.
 
 ## Commands
 
