@@ -55,7 +55,7 @@ jobs:
         if: matrix.task == 'unit'
         env:
           FORCE_COLOR: '0'
-        run: pnpm test:run --isolate --maxWorkers=2
+        run: pnpm test:run --isolate
       - name: Run integration tests
         if: matrix.task == 'integration'
         run: pnpm test:integration
