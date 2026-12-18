@@ -96,17 +96,41 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: pnpm test:integration --shard="$SHARD"
-      - name: Fetch released upgrade sources
-        if: matrix.task == 'upgrade' && vars.NOEMATA_CI_TEST_CLICKHOUSE == 'true' && github.event.repository.fork
-        run: git fetch https://github.com/noematahq/noemata.git 'refs/tags/noemata@*:refs/tags/noemata@*'
       - name: Rehearse workspace upgrades
         if: matrix.task == 'upgrade'
+        env:
+          VALIDATION_FORK: ${{ vars.NOEMATA_CI_TEST_CLICKHOUSE == 'true' && github.event.repository.fork }}
         run: |
-          if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null \
-            && git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/ci.yml; then
-            pnpm upgrade:history --changed="$BASE_SHA"
+          if node --input-type=module <<'JS'
+          import { changedFiles } from './apps/dev-cli/checks/affected_test_files.mts';
+          import { upgradeHistoryDecision } from './apps/dev-cli/checks/upgrade_history_inputs.mts';
+
+          const files = changedFiles(process.env.BASE_SHA);
+          if (!files?.includes('.github/workflows/ci.yml')) {
+            const decision = upgradeHistoryDecision(files);
+            if ('skip' in decision) {
+              console.log(decision.skip);
+              process.exitCode = 3;
+            }
+          }
+          JS
+          then
+            if [[ "$VALIDATION_FORK" == true ]]; then
+              git fetch https://github.com/noematahq/noemata.git 'refs/tags/noemata@*:refs/tags/noemata@*'
+            fi
+            version=$(node --input-type=module -e "import { CLICKHOUSE_VERSION } from './packages/clickhouse-sql/scripts/pin.ts'; console.log(CLICKHOUSE_VERSION)")
+            archive="clickhouse-common-static-${version}-amd64.tgz"
+            url="https://packages.clickhouse.com/tgz/stable/$archive"
+            (
+              cd "$RUNNER_TEMP"
+              curl --fail --silent --show-error --location --retry 3 --remote-name "$url" --remote-name "$url.sha512"
+              sha512sum --check "$archive.sha512"
+              tar -xzf "$archive" --strip-components=3 "clickhouse-common-static-$version/usr/bin/clickhouse"
+            )
+            pnpm upgrade:history "$RUNNER_TEMP/clickhouse"
           else
-            pnpm upgrade:history
+            status=$?
+            if [[ "$status" != 3 ]]; then exit "$status"; fi
           fi
       - name: Check and build the website
         if: matrix.task == 'website' && steps.website.outputs.skip != 'true'
