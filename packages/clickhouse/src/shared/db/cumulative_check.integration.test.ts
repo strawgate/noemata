@@ -28,7 +28,7 @@ describe('cumulative series diagnostics', () => {
     client = createTestClient();
     await client.command({
       query: `CREATE TABLE ${table} (
-      CaseName String, Host String, Time DateTime64(3), Epoch UInt64, Value UInt64,
+      CaseName String, Host String, Time DateTime64(3, 'UTC'), Epoch UInt64, Value UInt64,
       Buckets Array(UInt64), Bounds Array(Float64)
     ) ENGINE = MergeTree ORDER BY (CaseName, Time)`,
       abort_signal: lifetime.signal,
@@ -41,7 +41,15 @@ describe('cumulative series diagnostics', () => {
       Epoch = 1,
       Buckets = [1, 2],
       Bounds = [1],
-    ) => ({ CaseName, Host, Time: base + second * 1000, Value, Epoch, Buckets, Bounds });
+    ) => ({
+      CaseName,
+      Host,
+      Time: new Date(base + second * 1000).toISOString().replace('T', ' ').slice(0, -1),
+      Value,
+      Epoch,
+      Buckets,
+      Bounds,
+    });
     await client.insert({
       table,
       format: 'JSONEachRow',

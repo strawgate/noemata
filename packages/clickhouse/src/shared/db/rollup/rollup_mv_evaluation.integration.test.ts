@@ -286,11 +286,12 @@ const EXPECTED_OUTCOMES: Record<string, unknown> = {
   session_timezone: { query: '23', view: '8', viewWithSettings: '8', backfill: '23' },
   // This setting resolves ServiceName to the physical column.
   prefer_column_name_to_alias: { query: '1', view: '0', viewWithSettings: '1', backfill: '1' },
-  // The analyzer binds ServiceName to the first matching column in `*`.
+  // On the pinned server, materialized-view inserts resolve the alias even
+  // with the legacy analyzer selected. The embedded engine reads the source column.
   enable_analyzer: {
     query: 'checkout',
-    view: 'Checkout',
-    viewWithSettings: 'Checkout',
+    view: isChDBEngine() ? 'Checkout' : 'checkout',
+    viewWithSettings: isChDBEngine() ? 'Checkout' : 'checkout',
     backfill: 'checkout',
   },
   cast_keep_nullable: {

@@ -14,8 +14,17 @@ Always validate through `pnpm all` (or a focused script below). Never call
 `tsc`, `eslint`, or `prettier` directly — the wrappers set the right flags,
 paths, and project references.
 
-The repository has no CI. These checks run locally and in the pre-push hook
-(`pnpm pre-push`, below).
+[GitHub Actions](../../../.github/workflows/ci.yml) runs static checks, unit
+tests, integration tests, and the distribution build on pull requests and
+pushes to `main`. The parallel unit projects and integration tests use
+Vitest shards. The timing-sensitive unit projects run serially on their own
+runner. A failing unit test gets one retry. CI rehearses affected workspace
+upgrades and checks and builds the website when the site or docs change.
+Pushes to public `main` also run integration tests against Docker ClickHouse.
+The Keeper deployment scenarios use four Vitest tag groups with three
+scenarios each.
+Set the `NOEMATA_CI_TEST_CLICKHOUSE` repository variable to `true` on a public
+validation fork to run that job on pull requests there.
 
 ## Commands
 

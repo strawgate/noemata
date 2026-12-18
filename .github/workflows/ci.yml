@@ -1,0 +1,159 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      RUN_CLICKHOUSE: ${{ !github.event.repository.private && (github.event_name == 'push' || vars.NOEMATA_CI_TEST_CLICKHOUSE == 'true') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Static checks
+            task: checks
+          - { name: 'Unit tests 1/8', task: unit, shard: '1/8' }
+          - { name: 'Unit tests 2/8', task: unit, shard: '2/8' }
+          - { name: 'Unit tests 3/8', task: unit, shard: '3/8' }
+          - { name: 'Unit tests 4/8', task: unit, shard: '4/8' }
+          - { name: 'Unit tests 5/8', task: unit, shard: '5/8' }
+          - { name: 'Unit tests 6/8', task: unit, shard: '6/8' }
+          - { name: 'Unit tests 7/8', task: unit, shard: '7/8' }
+          - { name: 'Unit tests 8/8', task: unit, shard: '8/8' }
+          - name: Unit tests (serial projects)
+            task: unit-serial
+          - { name: 'Integration tests 1/2', task: integration, shard: '1/2' }
+          - { name: 'Integration tests 2/2', task: integration, shard: '2/2' }
+          - name: Workspace upgrade rehearsal
+            task: upgrade
+          - name: Website and docs
+            task: website
+          - { name: 'ClickHouse server 1/2', task: clickhouse, shard: '1/2' }
+          - { name: 'ClickHouse server 2/2', task: clickhouse, shard: '2/2' }
+          - { name: 'Keeper deployment 1/4', task: clickhouse-keeper, shard: '1' }
+          - { name: 'Keeper deployment 2/4', task: clickhouse-keeper, shard: '2' }
+          - { name: 'Keeper deployment 3/4', task: clickhouse-keeper, shard: '3' }
+          - { name: 'Keeper deployment 4/4', task: clickhouse-keeper, shard: '4' }
+          - name: Distribution build
+            task: build
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        if: ${{ !startsWith(matrix.task, 'clickhouse') || env.RUN_CLICKHOUSE == 'true' }}
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check for website or docs changes
+        id: website
+        if: matrix.task == 'website'
+        run: |
+          if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null \
+            && git diff --quiet "$BASE_SHA" HEAD -- apps/website packages/docs .github/workflows/ci.yml \
+              pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc .nvmrc; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        if: (!startsWith(matrix.task, 'clickhouse') || env.RUN_CLICKHOUSE == 'true') && steps.website.outputs.skip != 'true'
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install dependencies
+        if: (!startsWith(matrix.task, 'clickhouse') || env.RUN_CLICKHOUSE == 'true') && steps.website.outputs.skip != 'true'
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Lint, format, type-check, and verify generated files
+        if: matrix.task == 'checks'
+        run: |
+          if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            pnpm all:check --base="$BASE_SHA"
+          else
+            pnpm all:check --all-files
+          fi
+      - name: Run unit test shard
+        if: matrix.task == 'unit'
+        env:
+          NO_COLOR: '1'
+          SHARD: ${{ matrix.shard }}
+        run: pnpm test:run --config=vitest.parallel.config.ts --isolate --retry=1 --shard="$SHARD"
+      - name: Run timing-sensitive unit tests
+        if: matrix.task == 'unit-serial'
+        env:
+          NO_COLOR: '1'
+        run: pnpm test:run --config=vitest.isolated.config.ts --no-file-parallelism --isolate --retry=1
+      - name: Run integration test shard
+        if: matrix.task == 'integration'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm test:integration --shard="$SHARD"
+      - name: Rehearse workspace upgrades
+        if: matrix.task == 'upgrade'
+        env:
+          VALIDATION_FORK: ${{ vars.NOEMATA_CI_TEST_CLICKHOUSE == 'true' && github.event.repository.fork }}
+        run: |
+          if node --input-type=module <<'JS'
+          import path from 'node:path';
+          import { changedFiles } from './apps/dev-cli/checks/affected_test_files.mts';
+          import { upgradeHistoryDecision } from './apps/dev-cli/checks/upgrade_history_inputs.mts';
+
+          const files = changedFiles(process.env.BASE_SHA)?.map((file) => path.relative(process.cwd(), file));
+          if (!files?.includes('.github/workflows/ci.yml')) {
+            const decision = upgradeHistoryDecision(files);
+            if ('skip' in decision) {
+              console.log(decision.skip);
+              process.exitCode = 3;
+            }
+          }
+          JS
+          then
+            if [[ "$VALIDATION_FORK" == true ]]; then
+              git fetch https://github.com/noematahq/noemata.git 'refs/tags/noemata@*:refs/tags/noemata@*'
+            fi
+            version=$(node --input-type=module -e "import { CLICKHOUSE_VERSION } from './packages/clickhouse-sql/scripts/pin.ts'; console.log(CLICKHOUSE_VERSION)")
+            archive="clickhouse-common-static-${version}-amd64.tgz"
+            url="https://packages.clickhouse.com/tgz/stable/$archive"
+            (
+              cd "$RUNNER_TEMP"
+              curl --fail --silent --show-error --location --retry 3 --remote-name "$url" --remote-name "$url.sha512"
+              sha512sum --check "$archive.sha512"
+              tar -xzf "$archive" --strip-components=3 "clickhouse-common-static-$version/usr/bin/clickhouse"
+            )
+            pnpm upgrade:history "$RUNNER_TEMP/clickhouse"
+          else
+            status=$?
+            if [[ "$status" != 3 ]]; then exit "$status"; fi
+          fi
+      - name: Check and build the website
+        if: matrix.task == 'website' && steps.website.outputs.skip != 'true'
+        run: |
+          pnpm --filter @noemata/website check
+          pnpm --filter @noemata/website build
+      - name: Test against a Docker ClickHouse server
+        if: matrix.task == 'clickhouse' && env.RUN_CLICKHOUSE == 'true'
+        env:
+          NOEMATA_CH_ENGINE: docker
+          SHARD: ${{ matrix.shard }}
+        run: pnpm test:integration --shard="$SHARD" --tagsFilter='!keeper-deployment-*'
+      - name: Run Keeper deployment scenarios
+        if: matrix.task == 'clickhouse-keeper' && env.RUN_CLICKHOUSE == 'true'
+        env:
+          NOEMATA_CH_ENGINE: docker
+          SHARD: ${{ matrix.shard }}
+        run: pnpm test:integration --project=noemata/integration remote_deployment.integration.test.ts --tagsFilter="keeper-deployment-$SHARD"
+      - name: Verify the distribution build
+        if: matrix.task == 'build'
+        run: pnpm build:snapshot --check

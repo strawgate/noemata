@@ -59,6 +59,7 @@ export async function executeWithExternalTables(
   provenance: ExternalQueryProvenance,
   telemetry: ExternalQueryTelemetry,
 ): Promise<Table> {
+  request.signal.throwIfAborted();
   if (connection.externalTablesExecutor) {
     const table = await connection.externalTablesExecutor.execute(
       request,
