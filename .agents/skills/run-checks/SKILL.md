@@ -14,8 +14,9 @@ Always validate through `pnpm all` (or a focused script below). Never call
 `tsc`, `eslint`, or `prettier` directly — the wrappers set the right flags,
 paths, and project references.
 
-The repository has no CI. These checks run locally and in the pre-push hook
-(`pnpm pre-push`, below).
+[GitHub Actions](../../../.github/workflows/ci.yml) runs static checks, unit
+tests, integration tests, and the distribution build on pull requests and
+pushes to `main`. The local pre-push hook also runs affected upgrade rehearsals.
 
 ## Commands
 
