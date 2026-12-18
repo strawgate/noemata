@@ -238,9 +238,8 @@ class NativeWorkerServer {
   }
 
   /**
-   * Publishes the completion record, then frees the request record. The main
-   * thread writes at most as many records as the completion ring holds, so
-   * the completion ring has room.
+   * Frees the request record before publishing its completion. The main
+   * thread can reuse that request slot as soon as it drains the completion.
    */
   #complete(id: number, status: number, startedAt: number, runMs: number): void {
     const at = this.#completions.reserve();
@@ -249,8 +248,8 @@ class NativeWorkerServer {
     view.setUint32(at + COMPLETION_STATUS, status, true);
     view.setFloat64(at + COMPLETION_STARTED_AT, startedAt, true);
     view.setFloat64(at + COMPLETION_RUN_MS, runMs, true);
-    this.#completions.publish();
     this.#requests.consume();
+    this.#completions.publish();
     if (status === STATUS_RESULT || status === STATUS_ERROR) {
       this.#owed = true;
       if (performance.now() - this.#sampledAt >= SAMPLE_INTERVAL_MS) {
