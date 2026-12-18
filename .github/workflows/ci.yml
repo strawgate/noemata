@@ -102,10 +102,11 @@ jobs:
           VALIDATION_FORK: ${{ vars.NOEMATA_CI_TEST_CLICKHOUSE == 'true' && github.event.repository.fork }}
         run: |
           if node --input-type=module <<'JS'
+          import path from 'node:path';
           import { changedFiles } from './apps/dev-cli/checks/affected_test_files.mts';
           import { upgradeHistoryDecision } from './apps/dev-cli/checks/upgrade_history_inputs.mts';
 
-          const files = changedFiles(process.env.BASE_SHA);
+          const files = changedFiles(process.env.BASE_SHA)?.map((file) => path.relative(process.cwd(), file));
           if (!files?.includes('.github/workflows/ci.yml')) {
             const decision = upgradeHistoryDecision(files);
             if ('skip' in decision) {
