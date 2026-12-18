@@ -47,8 +47,29 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - run: corepack enable
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Locate the pnpm cache
+        id: pnpm
+        run: |
+          corepack enable
+          echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - name: Restore pnpm cache
+        id: pnpm-cache
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: |
+            ${{ steps.pnpm.outputs.store }}
+            ~/.cache/pnpm
+          key: pnpm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package.json', '.npmrc', 'pnpm-workspace.yaml', 'pnpm-lock.yaml') }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Save pnpm cache
+        if: matrix.task == 'checks' && steps.pnpm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: |
+            ${{ steps.pnpm.outputs.store }}
+            ~/.cache/pnpm
+          key: ${{ steps.pnpm-cache.outputs.cache-primary-key }}
       - name: Lint, format, type-check, and verify generated files
         if: matrix.task == 'checks'
         env:
