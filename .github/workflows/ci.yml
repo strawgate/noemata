@@ -96,6 +96,9 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: pnpm test:integration --shard="$SHARD"
+      - name: Fetch released upgrade sources
+        if: matrix.task == 'upgrade' && vars.NOEMATA_CI_TEST_CLICKHOUSE == 'true' && github.event.repository.fork
+        run: git fetch https://github.com/noematahq/noemata.git 'refs/tags/noemata@*:refs/tags/noemata@*'
       - name: Rehearse workspace upgrades
         if: matrix.task == 'upgrade'
         run: |
